@@ -2,7 +2,7 @@ extends Node
 
 const WorldScript = preload("res://valley.gd")
 var view: SubViewport
-var world: Node3D
+var world: WorldScript
 var player: CharacterBody3D
 var camera: Camera3D
 var screen: TextureRect
@@ -17,7 +17,6 @@ var yaw := 0.0
 var pitch := -0.08
 var quality_index := 1
 var heights := [270, 360, 480, 640]
-var speeds := [0.0, 0.0]
 var fps_timer := 0.0
 
 func _ready() -> void:
@@ -119,6 +118,15 @@ func _cycle_quality() -> void:
 	quality.text = "Quality: %dp" % heights[quality_index]
 	_resize()
 
+# Explicit touch handling keeps multitouch independent of mouse emulation.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and is_instance_valid(quality):
+		if quality.get_global_rect().has_point(event.position):
+			_cycle_quality()
+			get_viewport().set_input_as_handled()
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+		_cycle_quality()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
@@ -190,6 +198,12 @@ func _physics_process(delta: float) -> void:
 		player.velocity.y -= 18.0 * delta
 	else:
 		player.velocity.y = -0.3
+	# Negotiate small ledges (castle thresholds and bridge approaches).
+	var horizontal := Vector3(player.velocity.x, 0, player.velocity.z) * delta
+	if player.is_on_floor() and horizontal.length_squared() > 0.00001 and player.test_move(player.global_transform, horizontal):
+		var raised := player.global_transform.translated(Vector3.UP * 0.35)
+		if not player.test_move(player.global_transform, Vector3.UP * 0.35) and not player.test_move(raised, horizontal):
+			player.global_position.y += 0.35
 	player.move_and_slide()
 	if absf(player.position.x) > 96 or absf(player.position.z) > 96 or player.position.y < -12:
 		player.position = Vector3(15, world.ground_height(15, 54) + 0.2, 54)

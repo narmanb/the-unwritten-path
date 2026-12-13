@@ -159,8 +159,6 @@ func _woods() -> void:
 	stone.rings = 3
 	stone.radius = 1
 	stone.height = 2
-	var blade := QuadMesh.new()
-	blade.size = Vector2(1, 1)
 	# Spatial batches avoid a single huge always-visible forest instance.
 	for cz in range(6):
 		for cx in range(6):
@@ -251,7 +249,7 @@ func _castle() -> void:
 	var x := 22.0
 	var z := -59.0
 	var base := 3.8
-	_box(Vector3(x, base - 0.08, z), Vector3(27, 0.4, 28), stone_mat)
+	_box(Vector3(x, base - 0.2, z), Vector3(27, 0.4, 28), stone_mat)
 	for s in [-1, 1]:
 		var side := float(s)
 		_box(Vector3(x + side * 13, base + 3, z), Vector3(1.5, 6, 27), stone_mat)

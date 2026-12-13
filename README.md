@@ -1,1 +1,15 @@
-# the-unwritten-path
+# The Unwritten Path
+
+A first-person medieval fantasy exploration prototype, a sister project to The Unseen Hand. Play as a mortal; no god powers in the current scope.
+
+## First milestone
+Original procedural artwork in Godot 4.3, with an explorable forest valley, river, lake and castle courtyard. No imported/generated image assets. The Compatibility renderer, low-resolution nearest-neighbor viewport, instanced vegetation and simple water are deliberately selected for mobile GPUs. RP5 performance is a target, not a measurement.
+
+## Controls
+WASD / left stick: move. Mouse / right stick: look. Shift / gamepad south button: sprint. Touch: drag left side to move, right side to look. Quality button changes internal resolution. Desktop F11 toggles fullscreen. Android immersive landscape by default.
+
+## Build
+Open project.godot in Godot 4.3 stable. Android export uses ARM64 and a debug signature. Actions builds an APK and publishes a prerelease when permissions allow; an artifact is also retained for 3 days. CI caches a development signing key; reinstall if the cache is lost and signature changes. No release signing credentials in the repository.
+
+## Limitations
+This is a rendering and walking prototype, not a full RPG. No combat, quests, interiors beyond the courtyard, swimming, or religion mechanics. Water is shallow traversal, not a swimming system. Visual quality and device FPS require real device feedback.

@@ -1,0 +1,64 @@
+name: Android prototype
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Godot
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot" "$HOME/.android" build
+          if [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
+            cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+          fi
+          if [ "$HOME" != /root ]; then
+            cp /root/.config/godot/editor_settings-4.3.tres "$HOME/.config/godot/" || true
+          fi
+      - name: Restore development signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: unwritten-path-dev-signing-v1
+      - name: Import and test startup
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'Parse Error|Failed to load script|Shader compilation failed' /tmp/import.log; then exit 1; fi
+          godot --headless --path . --quit-after 120 2>&1 | tee /tmp/startup.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed' /tmp/startup.log; then exit 1; fi
+      - name: Export APK
+        shell: bash
+        run: |
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          godot --headless --path . --export-debug Android build/the-unwritten-path.apk
+          test -s build/the-unwritten-path.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-unwritten-path-apk
+          path: build/the-unwritten-path.apk
+          retention-days: 3
+      - name: Publish direct APK download
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: prototype-${{ github.run_number }}
+          name: Prototype build ${{ github.run_number }}
+          prerelease: true
+          files: build/the-unwritten-path.apk

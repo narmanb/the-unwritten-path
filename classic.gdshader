@@ -1,0 +1,68 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
+uniform int kind = 0;
+uniform vec4 tint : source_color = vec4(1.0);
+varying highp vec3 wp;
+varying highp vec3 wn;
+vec3 paint(float t, vec2 uv) {
+	vec2 px = (vec2(mod(t,8.0),floor(t/8.0))*64.0+floor(fract(uv)*64.0)+0.5)/512.0;
+	return texture(atlas,px).rgb;
+}
+void vertex(){
+	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
+}
+void fragment(){
+	vec3 p=wp;
+	vec3 n=normalize(wn);
+	vec2 side=abs(n.x)>abs(n.z)?p.zy:p.xy;
+	vec2 wall=abs(n.y)>0.6?p.xz:side;
+	float t=0.0;
+	vec2 uv=UV;
+	float shade=1.0;
+	vec3 c=vec3(1.0);
+	if(kind==0){
+		// HTML terrain rule adapted to the newer, unchanged valley geography.
+		uv=p.xz/5.0;
+		float patch=paint(0.0,p.xz/22.0+vec2(.31,.17)).r;
+		float path=abs(p.x-(17.0+sin(p.z*.052)*6.0));
+		float bank=abs(p.x-(-15.0+sin(p.z*.045)*9.0));
+		float lake=length(p.xz+vec2(27.0,41.0));
+		t=patch>.29?12.0:0.0;
+		if(abs(n.y)<.72||p.y>12.0){t=2.0;}
+		if(path<2.1+patch*1.1||bank<5.9||lake<20.0){t=1.0;}
+		if(abs(p.x-22.0)<13.4&&abs(p.z+59.0)<13.9){t=7.0;uv=p.xz/3.2;}
+		vec3 face=normalize(cross(dFdx(p),dFdy(p)));
+		if(face.y>0.0){face=-face;}
+		shade=clamp(.75+.4*(abs(face.y)*.8+face.x*.4-face.z*.4),.55,1.2)*(.88+patch*.48);
+	}else if(kind==1||kind==6){
+		t=kind==6?6.0:5.0;
+		shade=1.12;
+		c=COLOR.rgb;
+	}else if(kind==2){
+		t=4.0;
+		uv=wall/vec2(2.2,3.0);
+		shade=.80+.25*n.x-.11*n.z;
+	}else if(kind==3||kind==7){
+		t=kind==7?10.0:3.0;
+		uv=wall/3.0;
+		shade=abs(n.y)>.6?1.12:(abs(n.x)>abs(n.z)?(n.x>0.0?.68:.90):(n.z>0.0?1.0:.76));
+	}else if(kind==4){
+		t=6.0;
+		c=COLOR.rgb;
+		shade=1.05;
+	}else if(kind==5||kind==8){
+		t=kind==8?11.0:2.0;
+		uv=kind==8?UV:wall/3.0;
+		c=COLOR.rgb;
+	}else if(kind==9){
+		t=8.0;
+		c=COLOR.rgb;
+	}
+	c=paint(t,uv)*c*shade*tint.rgb;
+	float d=length(p-INV_VIEW_MATRIX[3].xyz);
+	float fog=clamp(1.0-exp(-d*.0105),0.0,.91);
+	vec3 haze=mix(vec3(.35,.42,.48),vec3(.53,.58,.57),clamp((p.y+2.0)/38.0,0.0,1.0));
+	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
+}

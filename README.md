@@ -20,3 +20,9 @@ This is a rendering and walking prototype, not a full RPG. No combat, quests, in
 - Castle paving directly on terrain, eliminating overlapping floor geometry.
 - 144/180/240/270/360/480/540/720/900/1080p, aspect-preserving internal resolution and inset touch targets.
 - Original synthesized medieval woodland music. Run `python3 tools/compose.py` before opening Godot when building locally (CI generates it automatically).
+
+## v0.3 – Two art styles
+- Default Classic uses the original HTML's 13 palette tiles, seed/LCG, noise and brush/brick/roof/water algorithms; nearest atlas sampling without mipmaps, hand-assigned face shading, and its distance/height fog. The current valley geography, terrain collision and stable v0.2 panoramic sky are retained.
+- Classic uses ported cone/bough/crown, grass and rock geometry, plus distant angular mountains and castle roofs. Shared instanced batches switch mesh/material; no duplicate forests or extra collision objects.
+- Modern switches back to v0.2 materials and geometry without moving the player. Style button, controller X or F3. Quality and music controls remain independent.
+- Visual parity and mobile performance require on-device testing.

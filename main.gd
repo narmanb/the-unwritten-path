@@ -18,6 +18,8 @@ var pitch := -0.08
 var quality_index := 4
 var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
 var music_button: Button
+var style_button: Button
+var classic_mode := true
 var music: AudioStreamPlayer
 var fps_timer := 0.0
 
@@ -57,6 +59,7 @@ func _ready() -> void:
 	player.add_child(camera)
 	camera.current = true
 	_build_hud()
+	_apply_style()
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -100,6 +103,11 @@ func _build_hud() -> void:
 	music_button.offset_top = 100
 	music_button.offset_bottom = 146
 	music_button.pressed.connect(_toggle_music)
+	style_button = Button.new()
+	style_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(style_button)
+	style_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	style_button.pressed.connect(_toggle_style)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -149,6 +157,11 @@ func _resize() -> void:
 	music_button.offset_left = -margin_x - bw * 0.8
 	music_button.offset_top = margin_y + bh + 8
 	music_button.offset_bottom = margin_y + bh + 8 + maxf(44.0, bh * 0.70)
+	style_button.offset_right = -margin_x
+	style_button.offset_left = -margin_x - bw
+	style_button.offset_top = music_button.offset_bottom + 8
+	style_button.offset_bottom = style_button.offset_top + bh
+	style_button.add_theme_font_size_override("font_size", roundi(bh * 0.35))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -165,8 +178,14 @@ func _input(event: InputEvent) -> void:
 		elif music_button.get_global_rect().has_point(event.position):
 			_toggle_music()
 			get_viewport().set_input_as_handled()
-	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
-		_cycle_quality()
+		elif style_button.get_global_rect().has_point(event.position):
+			_toggle_style()
+			get_viewport().set_input_as_handled()
+	if event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_Y:
+			_cycle_quality()
+		elif event.button_index == JOY_BUTTON_X:
+			_toggle_style()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -177,6 +196,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		if event.keycode == KEY_F2:
 			_cycle_quality()
+		if event.keycode == KEY_F3:
+			_toggle_style()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -252,7 +273,7 @@ func _physics_process(delta: float) -> void:
 	fps_timer += delta
 	if fps_timer >= 0.4:
 		fps_timer = 0
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\nWoodland valley   /   %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), "CLASSIC" if classic_mode else "MODERN", player.position.x, player.position.z]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()
@@ -274,3 +295,12 @@ func _toggle_music() -> void:
 		return
 	music.stream_paused = not music.stream_paused
 	music_button.text = "Music: off" if music.stream_paused else "Music: on"
+
+func _apply_style() -> void:
+	world.set_classic(classic_mode)
+	camera.far = 280.0 if classic_mode else 190.0
+	style_button.text = "Style: Classic" if classic_mode else "Style: Modern"
+
+func _toggle_style() -> void:
+	classic_mode = not classic_mode
+	_apply_style()

@@ -3,6 +3,19 @@ extends Node3D
 const SURFACE = preload("res://surface.gdshader")
 const Paint = preload("res://paint.gd")
 const WATER = preload("res://water.gdshader")
+const Classic = preload("res://classic.gd")
+const CLASSIC_SHADER = preload("res://classic.gdshader")
+const CLASSIC_WATER = preload("res://classic_water.gdshader")
+var atlas: ImageTexture
+var classic_mode := false
+var swaps: Array[Dictionary] = []
+var classic_extras: Node3D
+var classic_materials: Dictionary = {}
+var classic_water: ShaderMaterial
+var classic_pine: Mesh
+var classic_crown: Mesh
+var classic_rock: Mesh
+var classic_tuft: Mesh
 var noise := FastNoiseLite.new()
 var rng := RandomNumberGenerator.new()
 var terrain_mat: ShaderMaterial
@@ -55,6 +68,11 @@ func _ready() -> void:
 	noise.fractal_octaves = 3
 	rng.seed = 92715
 	paints = Paint.make_tiles()
+	atlas = Classic.new().make_atlas()
+	classic_pine = Classic.pine()
+	classic_crown = Classic.crown()
+	classic_rock = Classic.rock()
+	classic_tuft = Classic.tuft()
 	terrain_mat = mat(0, Color.WHITE)
 	leaf_mat = mat(1, Color.WHITE)
 	trunk_mat = mat(2, Color.WHITE)
@@ -67,6 +85,7 @@ func _ready() -> void:
 	_water()
 	_woods()
 	_castle()
+	_classic_scenery()
 
 func mat(mode: int, tint: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -124,6 +143,7 @@ func _terrain() -> void:
 	mi.material_override = terrain_mat
 	add_child(mi)
 	mi.create_trimesh_collision()
+	_register(mi, terrain_mat, 0)
 
 func _water() -> void:
 	var plane := PlaneMesh.new()
@@ -135,8 +155,12 @@ func _water() -> void:
 	w.material_override = wm
 	w.position.y = 0.25
 	add_child(w)
+	classic_water = ShaderMaterial.new()
+	classic_water.shader = CLASSIC_WATER
+	classic_water.set_shader_parameter("atlas", atlas)
+	swaps.append({"node": w, "modern": wm, "classic": classic_water})
 
-func _batch(mesh: Mesh, material: Material, transforms: Array, colors: Array, shadow: bool = false) -> void:
+func _batch(mesh: Mesh, material: Material, transforms: Array, colors: Array, shadow: bool = false, classic_mesh: Mesh = null, classic_kind: int = -1) -> void:
 	if transforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -152,6 +176,8 @@ func _batch(mesh: Mesh, material: Material, transforms: Array, colors: Array, sh
 	mi.material_override = material
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	if classic_kind >= 0:
+		_register(mi, material, classic_kind, classic_mesh, mesh)
 
 func tf(pos: Vector3, scale: Vector3, angle: float = 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, angle).scaled(scale), pos)
@@ -233,11 +259,11 @@ func _woods() -> void:
 					var s := rng.randf_range(0.23, 0.72)
 					gt.append(tf(Vector3(x, y - 0.04, z), Vector3(s, s, s), rng.randf() * TAU))
 					gc.append(Color(0.70, 0.78, 0.67).lerp(Color(1.0, 0.98, 0.82), rng.randf()))
-			_batch(trunk, trunk_mat, tt, tc)
-			_batch(crown, leaf_mat, ct, cc)
-			_batch(pine, leaf_mat, pt, pc)
-			_batch(stone, rock_mat, rt, rc)
-			_batch(tuft, grass_mat, gt, gc)
+			_batch(trunk, trunk_mat, tt, tc, false, null, 2)
+			_batch(crown, leaf_mat, ct, cc, false, classic_crown, 6)
+			_batch(pine, leaf_mat, pt, pc, false, classic_pine, 1)
+			_batch(stone, rock_mat, rt, rc, false, classic_rock, 5)
+			_batch(tuft, grass_mat, gt, gc, false, classic_tuft, 4)
 
 func _box(pos: Vector3, size: Vector3, material: Material, solid: bool = true) -> void:
 	var mesh := BoxMesh.new()
@@ -248,6 +274,7 @@ func _box(pos: Vector3, size: Vector3, material: Material, solid: bool = true) -
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	_register(mi, material, 7 if material == wood_mat else 3)
 	if solid:
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
@@ -348,3 +375,66 @@ func _tuft_mesh() -> ArrayMesh:
 			st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
+
+func _classic_mat(kind: int) -> ShaderMaterial:
+	if classic_materials.has(kind):
+		return classic_materials[kind] as ShaderMaterial
+	var m := ShaderMaterial.new()
+	m.shader = CLASSIC_SHADER
+	m.set_shader_parameter("atlas", atlas)
+	m.set_shader_parameter("kind", kind)
+	classic_materials[kind] = m
+	return m
+
+func _register(node: GeometryInstance3D, modern: Material, kind: int, old_mesh: Mesh = null, new_mesh: Mesh = null) -> void:
+	swaps.append({"node": node, "modern": modern, "classic": _classic_mat(kind), "classic_mesh": old_mesh, "modern_mesh": new_mesh})
+
+func set_classic(enabled: bool) -> void:
+	classic_mode = enabled
+	for entry in swaps:
+		var node := entry["node"] as GeometryInstance3D
+		node.material_override = entry["classic"] if enabled else entry["modern"]
+		if node is MultiMeshInstance3D and entry.has("classic_mesh") and entry["classic_mesh"] != null:
+			var mm_node := node as MultiMeshInstance3D
+			mm_node.multimesh.mesh = entry["classic_mesh"] if enabled else entry["modern_mesh"]
+	if is_instance_valid(classic_extras):
+		classic_extras.visible = enabled
+
+func _classic_scenery() -> void:
+	classic_extras = Node3D.new()
+	classic_extras.name = "Classic skyline"
+	add_child(classic_extras)
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 90215
+	var peak_mesh := Classic.peak()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = peak_mesh
+	mm.instance_count = 38
+	for i in range(38):
+		var a := float(i)*TAU/38.0+prng.randf_range(-.06,.06)
+		var d := prng.randf_range(129.0,180.0)
+		var r := prng.randf_range(19.0,36.0)
+		var h := prng.randf_range(27.0,65.0)
+		mm.set_instance_transform(i,tf(Vector3(cos(a)*d,-3,sin(a)*d),Vector3(r,h,r),prng.randf()*TAU))
+	var peaks := MultiMeshInstance3D.new()
+	peaks.multimesh = mm
+	peaks.material_override = _classic_mat(8)
+	peaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	classic_extras.add_child(peaks)
+	var roof_mesh := Classic.roof()
+	for sx in [-1,1]:
+		for sz in [-1,1]:
+			var roof := MeshInstance3D.new()
+			roof.mesh = roof_mesh
+			roof.material_override = _classic_mat(9)
+			roof.position = Vector3(22.0+13.0*float(sx),13.8,-59.0+13.0*float(sz))
+			roof.scale = Vector3(3.25,6.0,3.25)
+			classic_extras.add_child(roof)
+	var keep := MeshInstance3D.new()
+	keep.mesh = roof_mesh
+	keep.material_override = _classic_mat(9)
+	keep.position = Vector3(22.0,13.4,-65.0)
+	keep.scale = Vector3(5.9,8.0,5.9)
+	classic_extras.add_child(keep)
+	classic_extras.visible = false

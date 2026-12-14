@@ -14,5 +14,6 @@ void fragment(){
 	c=mix(c,vec3(.52,.61,.63),.22);
 	float fog=clamp(1.0-exp(-length(wp-INV_VIEW_MATRIX[3].xyz)*.0105),0.0,.91);
 	vec3 haze=mix(vec3(.35,.42,.48),vec3(.53,.58,.57),clamp((wp.y+2.0)/38.0,0.0,1.0));
+	haze=mix(haze,vec3(.43,.49,.56),smoothstep(38.0,220.0,length(wp-INV_VIEW_MATRIX[3].xyz))*.68);
 	ALBEDO=mix(c,haze,fog);
 }

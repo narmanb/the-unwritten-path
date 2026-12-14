@@ -50,7 +50,7 @@ func _ready() -> void:
 	collision.position.y = 0.875
 	player.add_child(collision)
 	world.add_child(player)
-	player.position = Vector3(15, world.ground_height(15, 54) + 0.15, 54)
+	player.position = Vector3(19, world.mesh_height(19, 54) + 0.15, 54)
 	camera = Camera3D.new()
 	camera.position.y = 1.62
 	camera.fov = 77
@@ -268,7 +268,7 @@ func _physics_process(delta: float) -> void:
 			player.global_position.y += 0.35
 	player.move_and_slide()
 	if absf(player.position.x) > 96 or absf(player.position.z) > 96 or player.position.y < -12:
-		player.position = Vector3(15, world.ground_height(15, 54) + 0.2, 54)
+		player.position = Vector3(19, world.mesh_height(19, 54) + 0.2, 54)
 		player.velocity = Vector3.ZERO
 	fps_timer += delta
 	if fps_timer >= 0.4:

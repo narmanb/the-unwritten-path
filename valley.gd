@@ -43,7 +43,7 @@ func ground_height(x: float, z: float) -> float:
 	hills = lerpf(CASTLE_BASE, hills, smoothstep(0.85, 1.85, castle_dist))
 	var path_dist := absf(x - path_x(z))
 	if path_dist < 4.0 and river > 10.0 and lake > 25.0:
-			var path_y := lerpf(3.8, CASTLE_BASE, 1.0 - smoothstep(-45.0, -8.0, z))
+		var path_y := lerpf(3.8, CASTLE_BASE, 1.0 - smoothstep(-45.0, -8.0, z))
 		hills = lerpf(path_y, hills, smoothstep(1.4, 4.0, path_dist))
 	var edge := maxf(absf(x), absf(z))
 	hills += smoothstep(75.0, 103.0, edge) * (8.0 + 14.0 * absf(noise.get_noise_2d(x * 0.8 + 120, z * 0.8)))
@@ -222,9 +222,9 @@ func _woods() -> void:
 				var z := -90.0 + cz * 30.0 + rng.randf_range(1, 29)
 				# Maintain a view corridor from the road to the hilltop castle.
 				# Move potentially obstructing trees outward instead of deleting the forest.
-				if z < 36.0 and z > -41.0:
-					var view_x := lerpf(15.0, 22.0, clampf((54.0-z)/113.0,0.0,1.0))
-					var clearance := lerpf(8.5, 5.5, clampf((36.0-z)/77.0,0.0,1.0))
+				if z < 57.0 and z > -41.0:
+					var view_x := lerpf(19.0, 22.0, clampf((54.0-z)/113.0,0.0,1.0))
+					var clearance := lerpf(8.5, 5.5, clampf((36.0-z)/77.0,0.0,1.0)) * lerpf(0.65, 1.0, 1.0 - smoothstep(32.0, 57.0, z))
 					if absf(x-view_x) < clearance:
 						x = view_x + (clearance + absf(x-view_x)*0.45) * (-1.0 if x < view_x else 1.0)
 				var y := mesh_height(x, z)

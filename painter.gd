@@ -109,7 +109,7 @@ static func lobe(st: SurfaceTool, center: Vector3, scale: Vector3, phase: float,
 	var rings: Array = []
 	var ys := [-.53,-.30,.03,.38,.58]
 	var rs := [.49,1.0,.83,.48,.10] if conifer else [.38,.85,1.0,.77,.18]
-	var count := 10
+	var count := 8
 	for j in range(5):
 		var row: Array[Vector3] = []
 		for i in range(count):
@@ -140,8 +140,8 @@ static func foliage(conifer: bool) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Central mass with protruding asymmetrical boughs.
 	lobe(st,Vector3.ZERO,Vector3(.74,1.0,.76),.27,conifer)
-	for i in range(4):
-		var a := float(i)*2.39996+.3
+	for i in range(3):
+		var a := float(i)*TAU/3.0+.3
 		var radial := .48 if conifer else .46
 		var p := Vector3(cos(a)*radial,-.16+sin(a*2.0)*.13,sin(a)*radial)
 		var s := Vector3(.62,.63,.59) if conifer else Vector3(.65,.74,.64)

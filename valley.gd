@@ -206,6 +206,12 @@ func _batch(mesh: Mesh, material: Material, transforms: Array, colors: Array, sh
 	add_child(mi)
 	if classic_kind >= 0:
 		_register(mi, material, classic_kind, classic_mesh, mesh)
+		if classic_kind == 1 or classic_kind == 6:
+			var center := Vector3.ZERO
+			for item in transforms:
+				var tr: Transform3D = item
+				center += tr.origin
+			mi.set_meta("batch_center", center / float(transforms.size()))
 
 func tf(pos: Vector3, scale: Vector3, angle: float = 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, angle).scaled(scale), pos)
@@ -516,3 +522,23 @@ func _painted_architecture() -> void:
 	for j in range(3):
 		_detail(Vector3(22.0,base+10.1+float(j)*2.5,-62.17),Vector3(.42,1.28,.07),10)
 	painted_details.visible = false
+
+# Keep the elaborate silhouette geometry near the player. At distance use
+# the original, cheaper shared meshes with the same painted material.
+func update_painted_lod(eye: Vector3) -> void:
+	if style_mode != 0:
+		return
+	for entry in swaps:
+		var kind := int(entry.get("kind",-1))
+		if kind != 1 and kind != 6:
+			continue
+		var mi := entry["node"] as MultiMeshInstance3D
+		if mi == null or not mi.has_meta("batch_center"):
+			continue
+		var center: Vector3 = mi.get_meta("batch_center")
+		var rich: Mesh = painted_pine if kind == 1 else painted_crown
+		var simple: Mesh = entry["classic_mesh"]
+		var threshold := 76.0 if mi.multimesh.mesh == rich else 62.0
+		var selected: Mesh = rich if eye.distance_squared_to(center) < threshold*threshold else simple
+		if mi.multimesh.mesh != selected:
+			mi.multimesh.mesh = selected

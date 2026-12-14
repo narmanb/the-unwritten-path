@@ -274,6 +274,7 @@ func _physics_process(delta: float) -> void:
 	fps_timer += delta
 	if fps_timer >= 0.4:
 		fps_timer = 0
+		world.update_painted_lod(player.global_position)
 		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), str(STYLE_NAMES[style_mode]).to_upper(), player.position.x, player.position.z]
 
 func _start_music() -> void:
@@ -299,6 +300,7 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_style(style_mode)
+	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
 

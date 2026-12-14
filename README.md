@@ -32,3 +32,5 @@ Based on the supplied Hollowmere recording: preserve near-field brush artwork an
 
 ## v0.5 – Full-scene painted mode
 Default Painted mode replaces the world materials with a 13-tile, coherent six-color brush atlas, discrete hand-authored surface lighting, warm/cool pigment ramps, painted water, sky, irregular opaque foliage lobes, baked canopy shadows and castle detail. All marks are attached to world surfaces rather than screen pixels. The v0.4 terrain and collisions are unchanged. Style button / X / F3 cycles Painted, Classic, Modern for direct A/B comparison. Quality controls and soundtrack retained. Distant meshes remain low-poly; the richer nearby foliage and extra texture samples may cost some FPS. No device benchmark or visual parity claim until tested.
+
+Painted foliage uses higher-detail meshes only in nearby batches; distance-based mesh switching uses hysteresis (62/76m) and keeps the same painterly materials.

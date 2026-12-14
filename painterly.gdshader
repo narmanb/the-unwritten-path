@@ -5,7 +5,6 @@ uniform sampler2D canopy : filter_linear, repeat_disable;
 uniform int kind = 0;
 varying highp vec3 wp;
 varying highp vec3 wn;
-varying vec3 local_p;
 vec3 pigment(float tile,vec2 uv){
 	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+floor(fract(uv)*128.0)+.5)/512.0;
 	return texture(atlas,px).rgb;
@@ -13,7 +12,6 @@ vec3 pigment(float tile,vec2 uv){
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
-	local_p=VERTEX;
 }
 void fragment(){
 	vec3 p=wp;
@@ -44,8 +42,8 @@ void fragment(){
 	}else if(kind==1||kind==6){
 		tile=kind==1?5.0:6.0;
 		uv=vec2(plane.x*.45,plane.y*.39)+vec2(wash*.35,0.0);
-		float light=clamp(.52+.34*n.y-.22*n.x+.14*n.z,0.0,1.0);
-		tone=.65+floor(light*5.0)*.11;
+		float leaf_light=clamp(.52+.34*n.y-.22*n.x+.14*n.z,0.0,1.0);
+		tone=.65+floor(leaf_light*5.0)*.11;
 		instance_col=mix(vec3(1.0),COLOR.rgb,.65);
 	}else if(kind==2){
 		tile=4.0;
@@ -79,8 +77,8 @@ void fragment(){
 	vec3 broad=pigment(tile,uv*.29+vec2(.31,.47));
 	c=mix(c,broad,.25+smoothstep(24.0,125.0,d)*.35);
 	c*=instance_col*tone;
-	float light=clamp((tone-.55)*1.8,0.0,1.0);
-	c=mix(c*vec3(.76,.85,1.14),c*vec3(1.16,1.06,.82),light);
+	float paint_light=clamp((tone-.55)*1.8,0.0,1.0);
+	c=mix(c*vec3(.76,.85,1.14),c*vec3(1.16,1.06,.82),paint_light);
 	// Moss wash on the foot of stone, blended into the same paint palette.
 	if(kind==3){
 		float moss=(1.0-smoothstep(14.5,16.8,p.y))*smoothstep(.39,.58,wash);

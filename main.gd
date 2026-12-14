@@ -19,7 +19,8 @@ var quality_index := 4
 var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
 var music_button: Button
 var style_button: Button
-var classic_mode := true
+var style_mode := 0
+const STYLE_NAMES = ["Painted", "Classic", "Modern"]
 var music: AudioStreamPlayer
 var fps_timer := 0.0
 
@@ -273,7 +274,7 @@ func _physics_process(delta: float) -> void:
 	fps_timer += delta
 	if fps_timer >= 0.4:
 		fps_timer = 0
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), "CLASSIC" if classic_mode else "MODERN", player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), str(STYLE_NAMES[style_mode]).to_upper(), player.position.x, player.position.z]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()
@@ -297,10 +298,10 @@ func _toggle_music() -> void:
 	music_button.text = "Music: off" if music.stream_paused else "Music: on"
 
 func _apply_style() -> void:
-	world.set_classic(classic_mode)
-	camera.far = 350.0 if classic_mode else 190.0
-	style_button.text = "Style: Classic" if classic_mode else "Style: Modern"
+	world.set_style(style_mode)
+	camera.far = 350.0 if style_mode != 2 else 190.0
+	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
 
 func _toggle_style() -> void:
-	classic_mode = not classic_mode
+	style_mode = (style_mode + 1) % STYLE_NAMES.size()
 	_apply_style()

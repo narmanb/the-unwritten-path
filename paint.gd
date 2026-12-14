@@ -52,7 +52,7 @@ static func tile(hexes: Array, kind: int, seed_value: int) -> ImageTexture:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
-static func make_sky() -> ImageTexture:
+static func make_sky(painterly: bool = false) -> ImageTexture:
 	# Bake clouds on the sphere, not in a screen-space projection.
 	# The longitude wraps naturally and no shader hash or projected division is used.
 	var img := Image.create(768, 384, false, Image.FORMAT_RGB8)
@@ -62,7 +62,12 @@ static func make_sky() -> ImageTexture:
 	n.fractal_type = FastNoiseLite.FRACTAL_NONE
 	var horizon := Color.html("a3a49a")
 	var zenith := Color.html("344f70")
+	if painterly:
+		horizon = Color.html("c0b9a7")
+		zenith = Color.html("4c5b78")
 	var cloud_colors: Array[Color] = [Color.html("586276"), Color.html("7e8590"), Color.html("a4a6a5"), Color.html("c8c3b1"), Color.html("e4d7b9")]
+	if painterly:
+		cloud_colors = [Color.html("5a586e"),Color.html("777689"),Color.html("a29da1"),Color.html("d0c3ad"),Color.html("e9d8b4")]
 	for y in range(384):
 		var lat := PI * (0.5 - (float(y) + 0.5) / 384.0)
 		var h := sin(lat)
@@ -77,6 +82,12 @@ static func make_sky() -> ImageTexture:
 				var f := 0.50 + n.get_noise_3d(q.x, q.y, q.z) * 0.52 + n.get_noise_3d(q.x * 2.1 + 8.0, q.y * 2.1 + 3.0, q.z * 2.1 + 7.0) * 0.23 + n.get_noise_3d(q.x * 4.3, q.y * 4.3, q.z * 4.3) * 0.11
 				var mask := smoothstep(0.42, 0.49, f) * smoothstep(-0.06, 0.19, h)
 				var band := clampi(floori((f - 0.41) * 17.0), 0, 4)
+				if painterly:
+					# Broken, contiguous paint banks instead of soft noise clouds.
+					var brush := n.get_noise_3d(q.x*9.0+q.y*2.0,q.y*18.0,q.z*9.0)
+					f += brush*.035
+					mask = floorf(smoothstep(.39,.49,f)*5.0)/5.0*smoothstep(-.06,.12,h)
+					band = clampi(floori((f-.385)*18.0),0,4)
 				c = c.lerp(cloud_colors[band], mask * 0.94)
 			if h < -0.06:
 				c = horizon.lerp(Color.html("65736d"), clampf(-h * 1.4, 0.0, 1.0))

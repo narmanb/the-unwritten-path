@@ -1,0 +1,93 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
+uniform sampler2D canopy : filter_linear, repeat_disable;
+uniform int kind = 0;
+varying highp vec3 wp;
+varying highp vec3 wn;
+varying vec3 local_p;
+vec3 pigment(float tile,vec2 uv){
+	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+floor(fract(uv)*128.0)+.5)/512.0;
+	return texture(atlas,px).rgb;
+}
+void vertex(){
+	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
+	local_p=VERTEX;
+}
+void fragment(){
+	vec3 p=wp;
+	vec3 n=normalize(wn);
+	vec2 wall=abs(n.x)>abs(n.z)?p.zy:p.xy;
+	vec2 top=p.xz;
+	vec2 plane=abs(n.y)>.63?top:wall;
+	float d=length(p-INV_VIEW_MATRIX[3].xyz);
+	float tile=0.0;
+	vec2 uv=plane/4.5;
+	float tone=.95;
+	vec3 instance_col=vec3(1.0);
+	// Stable, world-anchored washes and broken brush strokes.
+	float wash=pigment(12.0,p.xz/23.0+vec2(.13,.73)).g;
+	if(kind==0){
+		float path=abs(p.x-mix(17.0+sin(p.z*.052)*6.0,22.0,1.0-smoothstep(-46.0,-22.0,p.z)));
+		float bank=abs(p.x-(-15.0+sin(p.z*.045)*9.0));
+		float lake=length(p.xz+vec2(27.0,41.0));
+		tile=wash>.49?12.0:0.0;
+		uv=top/6.8;
+		if(abs(n.y)<.72||p.y>21.0){tile=2.0;uv=plane/8.0;}
+		if(path<1.85+wash*.95||bank<5.9||lake<20.0){tile=1.0;uv=top/5.3;}
+		if(abs(p.x-22.0)<13.4&&abs(p.z+59.0)<13.9){tile=7.0;uv=top/5.0;}
+		float sun=dot(n,normalize(vec3(-.52,.76,.39)));
+		tone=.79+floor(clamp(sun,0.0,1.0)*4.0)*.075;
+		vec2 canopy_uv=clamp((p.xz+100.0)/200.0,vec2(0.0),vec2(1.0));
+		tone*=texture(canopy,canopy_uv).r;
+	}else if(kind==1||kind==6){
+		tile=kind==1?5.0:6.0;
+		uv=vec2(plane.x*.45,plane.y*.39)+vec2(wash*.35,0.0);
+		float light=clamp(.52+.34*n.y-.22*n.x+.14*n.z,0.0,1.0);
+		tone=.65+floor(light*5.0)*.11;
+		instance_col=mix(vec3(1.0),COLOR.rgb,.65);
+	}else if(kind==2){
+		tile=4.0;
+		uv=vec2((p.x+p.z*.73)/1.85,p.y/4.4);
+		tone=.68+floor(clamp(.52-n.x*.34+n.z*.18,0.0,1.0)*4.0)*.14;
+	}else if(kind==3||kind==7){
+		tile=kind==7?10.0:3.0;
+		uv=kind==7?plane/4.0:plane/5.0;
+		tone=abs(n.y)>.63?1.13:(abs(n.x)>abs(n.z)?(n.x>0.0?.70:.91):(n.z>0.0?1.08:.77));
+	}else if(kind==4){
+		tile=6.0;
+		uv=vec2(UV.x*.4,UV.y*.7);
+		tone=.73+floor(clamp(UV.y,0.0,1.0)*4.0)*.14;
+		instance_col=mix(vec3(1.0),COLOR.rgb,.62);
+	}else if(kind==5||kind==8){
+		tile=kind==8?11.0:2.0;
+		uv=plane/(kind==8?22.0:4.1);
+		tone=.76+floor(clamp(.55+.40*n.y-.22*n.x+.10*n.z,0.0,1.0)*4.0)*.12;
+		instance_col=mix(vec3(1.0),COLOR.rgb,.55);
+	}else if(kind==9){
+		tile=8.0;
+		uv=vec2(UV.x*.7,UV.y*1.3);
+		tone=.74+floor(clamp(.55+.25*n.y-.32*n.x,0.0,1.0)*4.0)*.13;
+	}else if(kind==10){
+		tile=4.0;
+		tone=.29;
+		uv=plane/3.0;
+	}
+	vec3 c=pigment(tile,uv);
+	// Broad color masses remain visible at 1080p. No screen-space pixelation.
+	vec3 broad=pigment(tile,uv*.29+vec2(.31,.47));
+	c=mix(c,broad,.25+smoothstep(24.0,125.0,d)*.35);
+	c*=instance_col*tone;
+	float light=clamp((tone-.55)*1.8,0.0,1.0);
+	c=mix(c*vec3(.76,.85,1.14),c*vec3(1.16,1.06,.82),light);
+	// Moss wash on the foot of stone, blended into the same paint palette.
+	if(kind==3){
+		float moss=(1.0-smoothstep(14.5,16.8,p.y))*smoothstep(.39,.58,wash);
+		c=mix(c,pigment(0.0,plane/5.5)*tone,moss*.6);
+	}
+	float fog=clamp(1.0-exp(-d*(kind==8?.0068:.0090)),0.0,.94);
+	vec3 haze=mix(vec3(.37,.43,.50),vec3(.55,.58,.61),clamp((p.y+2.0)/50.0,0.0,1.0));
+	haze=mix(haze,vec3(.48,.51,.62),smoothstep(30.0,220.0,d)*.73);
+	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
+}

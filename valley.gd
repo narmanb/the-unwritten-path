@@ -7,6 +7,19 @@ const Classic = preload("res://classic.gd")
 const CLASSIC_SHADER = preload("res://classic.gdshader")
 const CLASSIC_WATER = preload("res://classic_water.gdshader")
 const Vista = preload("res://vista.gd")
+const Painter = preload("res://painter.gd")
+const PAINTER_SHADER = preload("res://painterly.gdshader")
+const PAINTER_WATER = preload("res://painter_water.gdshader")
+var painted_atlas: ImageTexture
+var canopy_tex: ImageTexture
+var canopy_trees: Array[Vector3] = []
+var painted_pine: Mesh
+var painted_crown: Mesh
+var painted_sky: ImageTexture
+var old_sky: ImageTexture
+var sky_material: PanoramaSkyMaterial
+var painted_details: Node3D
+var style_mode := 0
 const CASTLE_BASE := 14.5
 var atlas: ImageTexture
 var classic_mode := false
@@ -76,6 +89,9 @@ func _ready() -> void:
 	rng.seed = 92715
 	paints = Paint.make_tiles()
 	atlas = Classic.new().make_atlas()
+	painted_atlas = Painter.make_atlas()
+	painted_pine = Painter.foliage(true)
+	painted_crown = Painter.foliage(false)
 	classic_pine = Classic.pine()
 	classic_crown = Classic.crown()
 	classic_rock = Classic.rock()
@@ -91,8 +107,10 @@ func _ready() -> void:
 	_terrain()
 	_water()
 	_woods()
+	canopy_tex = Painter.canopy_map(canopy_trees)
 	_castle()
 	_classic_scenery()
+	_painted_architecture()
 
 func mat(mode: int, tint: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -109,7 +127,10 @@ func _environment() -> void:
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var sm := PanoramaSkyMaterial.new()
-	sm.panorama = Paint.make_sky()
+	old_sky = Paint.make_sky()
+	painted_sky = Paint.make_sky(true)
+	sky_material = sm
+	sm.panorama = old_sky
 	sky.sky_material = sm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -231,6 +252,7 @@ func _woods() -> void:
 				if y < 1.1 or absf(x - path_x(z)) < 3.5 or (absf(x - 22.0) < 20 and absf(z + 59.0) < 20):
 					continue
 				var h := rng.randf_range(5.8, 11.5)
+				canopy_trees.append(Vector3(x,h,z))
 				var r := h * rng.randf_range(0.033, 0.050)
 				var base := Color(0.78, 0.78, 0.77).lerp(Color(1.0, 0.98, 0.88), rng.randf())
 				tt.append(tf(Vector3(x, y + h * 0.5, z), Vector3(r, h, r), rng.randf() * TAU))
@@ -404,18 +426,42 @@ func _classic_mat(kind: int) -> ShaderMaterial:
 	return m
 
 func _register(node: GeometryInstance3D, modern: Material, kind: int, old_mesh: Mesh = null, new_mesh: Mesh = null) -> void:
-	swaps.append({"node": node, "modern": modern, "classic": _classic_mat(kind), "classic_mesh": old_mesh, "modern_mesh": new_mesh})
+	swaps.append({"node": node, "modern": modern, "classic": _classic_mat(kind), "classic_mesh": old_mesh, "modern_mesh": new_mesh, "kind": kind})
 
-func set_classic(enabled: bool) -> void:
+func set_style(mode: int) -> void:
+	style_mode = mode
+	var painted := mode == 0
+	var enabled := mode != 2
 	classic_mode = enabled
+	# Switch shared materials in-place, including distant scenery.
+	for key in classic_materials:
+		var mat_ref := classic_materials[key] as ShaderMaterial
+		mat_ref.shader = PAINTER_SHADER if painted else CLASSIC_SHADER
+		mat_ref.set_shader_parameter("atlas", painted_atlas if painted else atlas)
+		mat_ref.set_shader_parameter("kind", int(key))
+		if painted:
+			mat_ref.set_shader_parameter("canopy", canopy_tex)
+	classic_water.shader = PAINTER_WATER if painted else CLASSIC_WATER
+	classic_water.set_shader_parameter("atlas", painted_atlas if painted else atlas)
 	for entry in swaps:
 		var node := entry["node"] as GeometryInstance3D
 		node.material_override = entry["classic"] if enabled else entry["modern"]
 		if node is MultiMeshInstance3D and entry.has("classic_mesh") and entry["classic_mesh"] != null:
 			var mm_node := node as MultiMeshInstance3D
-			mm_node.multimesh.mesh = entry["classic_mesh"] if enabled else entry["modern_mesh"]
+			var selected := (entry["classic_mesh"] if enabled else entry["modern_mesh"]) as Mesh
+			if painted:
+				if int(entry.get("kind",-1)) == 1:
+					selected = painted_pine
+				elif int(entry.get("kind",-1)) == 6:
+					selected = painted_crown
+			mm_node.multimesh.mesh = selected
 	if is_instance_valid(classic_extras):
 		classic_extras.visible = enabled
+		# Distant trees keep the much cheaper original meshes.
+	if is_instance_valid(painted_details):
+		painted_details.visible = painted
+	if is_instance_valid(sky_material):
+		sky_material.panorama = painted_sky if painted else old_sky
 
 func _classic_scenery() -> void:
 	classic_extras = Node3D.new()
@@ -439,3 +485,34 @@ func _classic_scenery() -> void:
 	keep.scale = Vector3(3.8, 9.5, 3.8)
 	classic_extras.add_child(keep)
 	classic_extras.visible = false
+
+# Painted architectural accents are slightly proud of the wall surface, never
+# coplanar with the terrain or existing stone. Decorative only.
+func _detail(pos: Vector3, size: Vector3, kind: int) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mi.mesh = mesh
+	mi.material_override = _classic_mat(kind)
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	painted_details.add_child(mi)
+
+func _painted_architecture() -> void:
+	painted_details = Node3D.new()
+	painted_details.name = "Illustrated architecture"
+	add_child(painted_details)
+	var base := CASTLE_BASE
+	for s in [-1,1]:
+		for t in [-1,1]:
+			var x := 22.0+float(s)*13.0
+			var z := -59.0+float(t)*13.0
+			for j in range(2):
+				var y := base+3.6+float(j)*3.2
+				_detail(Vector3(x,y,z+2.28),Vector3(.32,1.35,.06),10)
+				_detail(Vector3(x,y,z-2.28),Vector3(.32,1.35,.06),10)
+				_detail(Vector3(x+2.28,y,z),Vector3(.06,1.35,.32),10)
+				_detail(Vector3(x-2.28,y,z),Vector3(.06,1.35,.32),10)
+	for j in range(3):
+		_detail(Vector3(22.0,base+10.1+float(j)*2.5,-62.17),Vector3(.42,1.28,.07),10)
+	painted_details.visible = false

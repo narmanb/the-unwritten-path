@@ -19,6 +19,12 @@ var quality_index := 4
 var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
 var music_button: Button
 var style_button: Button
+var effect_button: Button
+var effect_quad: MeshInstance3D
+var effect_material: ShaderMaterial
+var effect_mode := 1
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy"]
+const ART_EFFECT = preload("res://art_reconstruct.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
 var music: AudioStreamPlayer
@@ -59,7 +65,9 @@ func _ready() -> void:
 	camera.far = 190
 	player.add_child(camera)
 	camera.current = true
+	_setup_art_effect()
 	_build_hud()
+	_apply_effect()
 	_apply_style()
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
@@ -109,6 +117,11 @@ func _build_hud() -> void:
 	hud.add_child(style_button)
 	style_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	style_button.pressed.connect(_toggle_style)
+	effect_button = Button.new()
+	effect_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(effect_button)
+	effect_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	effect_button.pressed.connect(_cycle_effect)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -163,6 +176,11 @@ func _resize() -> void:
 	style_button.offset_top = music_button.offset_bottom + 8
 	style_button.offset_bottom = style_button.offset_top + bh
 	style_button.add_theme_font_size_override("font_size", roundi(bh * 0.35))
+	effect_button.offset_right = -margin_x
+	effect_button.offset_left = -margin_x - bw * 1.12
+	effect_button.offset_top = style_button.offset_bottom + 8
+	effect_button.offset_bottom = effect_button.offset_top + bh
+	effect_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -182,11 +200,16 @@ func _input(event: InputEvent) -> void:
 		elif style_button.get_global_rect().has_point(event.position):
 			_toggle_style()
 			get_viewport().set_input_as_handled()
+		elif effect_button.get_global_rect().has_point(event.position):
+			_cycle_effect()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
 		elif event.button_index == JOY_BUTTON_X:
 			_toggle_style()
+		elif event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			_cycle_effect()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -199,6 +222,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_quality()
 		if event.keycode == KEY_F3:
 			_toggle_style()
+		if event.keycode == KEY_F4:
+			_cycle_effect()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -275,7 +300,7 @@ func _physics_process(delta: float) -> void:
 	if fps_timer >= 0.4:
 		fps_timer = 0
 		world.update_painted_lod(player.global_position)
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), str(STYLE_NAMES[style_mode]).to_upper(), player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode])).to_upper(), player.position.x, player.position.z]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()
@@ -307,3 +332,29 @@ func _apply_style() -> void:
 func _toggle_style() -> void:
 	style_mode = (style_mode + 1) % STYLE_NAMES.size()
 	_apply_style()
+
+# Draw inside the same 3D viewport as the scene; native HUD stays unfiltered.
+func _setup_art_effect() -> void:
+	effect_quad = MeshInstance3D.new()
+	effect_quad.name = "Artistic reconstruction"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	effect_quad.mesh = quad
+	effect_quad.extra_cull_margin = 16384.0
+	effect_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	effect_material = ShaderMaterial.new()
+	effect_material.shader = ART_EFFECT
+	effect_material.render_priority = 127
+	effect_quad.material_override = effect_material
+	camera.add_child(effect_quad)
+	effect_quad.position.z = -1.0
+
+func _apply_effect() -> void:
+	effect_quad.visible = effect_mode != 0
+	if effect_mode != 0:
+		effect_material.set_shader_parameter("preset", effect_mode)
+	effect_button.text = "Art: %s" % EFFECT_NAMES[effect_mode]
+
+func _cycle_effect() -> void:
+	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
+	_apply_effect()

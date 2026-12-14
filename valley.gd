@@ -1,7 +1,7 @@
 extends Node3D
 
 const SURFACE = preload("res://surface.gdshader")
-const SKY = preload("res://sky.gdshader")
+const Paint = preload("res://paint.gd")
 const WATER = preload("res://water.gdshader")
 var noise := FastNoiseLite.new()
 var rng := RandomNumberGenerator.new()
@@ -11,6 +11,8 @@ var trunk_mat: ShaderMaterial
 var stone_mat: ShaderMaterial
 var wood_mat: ShaderMaterial
 var grass_mat: ShaderMaterial
+var rock_mat: ShaderMaterial
+var paints: Dictionary
 
 func ground_height(x: float, z: float) -> float:
 	var hills := 4.1 + noise.get_noise_2d(x, z) * 5.0 + noise.get_noise_2d(x * 2.8, z * 2.8) * 0.9
@@ -38,12 +40,14 @@ func _ready() -> void:
 	noise.frequency = 0.022
 	noise.fractal_octaves = 3
 	rng.seed = 92715
+	paints = Paint.make_tiles()
 	terrain_mat = mat(0, Color.WHITE)
 	leaf_mat = mat(1, Color.WHITE)
 	trunk_mat = mat(2, Color.WHITE)
-	stone_mat = mat(3, Color(0.47, 0.49, 0.45))
-	wood_mat = mat(2, Color(0.46, 0.30, 0.17))
-	grass_mat = mat(1, Color.WHITE)
+	stone_mat = mat(3, Color.WHITE)
+	wood_mat = mat(2, Color(1.0, 0.85, 0.69))
+	grass_mat = mat(4, Color.WHITE)
+	rock_mat = mat(5, Color.WHITE)
 	_environment()
 	_terrain()
 	_water()
@@ -55,6 +59,8 @@ func mat(mode: int, tint: Color) -> ShaderMaterial:
 	m.shader = SURFACE
 	m.set_shader_parameter("kind", mode)
 	m.set_shader_parameter("tint", tint)
+	for key in paints:
+		m.set_shader_parameter(key, paints[key])
 	return m
 
 func _environment() -> void:
@@ -62,24 +68,24 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
-	var sm := ShaderMaterial.new()
-	sm.shader = SKY
+	var sm := PanoramaSkyMaterial.new()
+	sm.panorama = Paint.make_sky()
 	sky.sky_material = sm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.60, 0.68, 0.76)
-	env.ambient_light_energy = 0.67
+	env.ambient_light_energy = 0.57
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.50, 0.56, 0.54)
-	env.fog_density = 0.009
+	env.fog_light_color = Color(0.39, 0.47, 0.49)
+	env.fog_density = 0.0065
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-34, -35, 0)
 	sun.light_color = Color(1.0, 0.83, 0.61)
-	sun.light_energy = 0.9
+	sun.light_energy = 0.95
 	sun.shadow_enabled = false
 	add_child(sun)
 
@@ -143,17 +149,9 @@ func _woods() -> void:
 	trunk.height = 1.0
 	trunk.radial_segments = 6
 	trunk.rings = 0
-	var crown := SphereMesh.new()
-	crown.radial_segments = 8
-	crown.rings = 4
-	crown.radius = 1.0
-	crown.height = 2.0
-	var pine := CylinderMesh.new()
-	pine.top_radius = 0.04
-	pine.bottom_radius = 1
-	pine.height = 1
-	pine.radial_segments = 7
-	pine.rings = 1
+	var crown := _bough_mesh(false)
+	var tuft := _tuft_mesh()
+	var pine := _bough_mesh(true)
 	var stone := SphereMesh.new()
 	stone.radial_segments = 7
 	stone.rings = 3
@@ -178,9 +176,9 @@ func _woods() -> void:
 				var y := ground_height(x, z)
 				if y < 1.1 or absf(x - path_x(z)) < 3.5 or (absf(x - 22.0) < 20 and absf(z + 59.0) < 20):
 					continue
-				var h := rng.randf_range(4.5, 9.5)
-				var r := h * rng.randf_range(0.045, 0.067)
-				var base := Color(0.36, 0.26, 0.17).lerp(Color(0.56, 0.43, 0.29), rng.randf())
+				var h := rng.randf_range(5.8, 11.5)
+				var r := h * rng.randf_range(0.033, 0.050)
+				var base := Color(0.78, 0.78, 0.77).lerp(Color(1.0, 0.98, 0.88), rng.randf())
 				tt.append(tf(Vector3(x, y + h * 0.5, z), Vector3(r, h, r), rng.randf() * TAU))
 				tc.append(base)
 				# Tree collisions only for trunks, batched visual crowns are non-solid.
@@ -194,38 +192,38 @@ func _woods() -> void:
 					body.add_child(shape)
 					body.position = Vector3(x, y + h * 0.5, z)
 					add_child(body)
-				if rng.randf() < 0.48:
-					for j in range(4):
-						var f := float(j)
-						var width := h * (0.29 - f * 0.048)
-						pt.append(tf(Vector3(x, y + h * (0.45 + f * 0.18), z), Vector3(width, h * 0.43, width), rng.randf() * TAU))
-						pc.append(Color(0.17, 0.29, 0.22).lerp(Color(0.36, 0.47, 0.28), f / 4.0 + rng.randf() * 0.12))
-				else:
+				if rng.randf() < 0.68:
 					for j in range(5):
-						var a := float(j) * TAU / 5.0
-						var spread := h * 0.13
-						var size := h * rng.randf_range(0.17, 0.25)
+						var f := float(j)
+						var width := h * (0.24 - f * 0.039)
+						pt.append(tf(Vector3(x, y + h * (0.30 + f * 0.155), z), Vector3(width, h * (0.34 - f * 0.025), width), rng.randf() * TAU))
+						pc.append(Color(0.62, 0.72, 0.74).lerp(Color(1.0, 1.0, 0.90), clampf(f / 4.0 + rng.randf() * 0.12, 0.0, 1.0)))
+				else:
+					for j in range(7):
+						var a := float(j) * 2.39996
+						var spread := h * rng.randf_range(0.045, 0.20)
+						var size := h * rng.randf_range(0.13, 0.23)
 						ct.append(tf(Vector3(x + cos(a) * spread, y + h * rng.randf_range(0.76, 0.98), z + sin(a) * spread), Vector3(size, size * 0.75, size), a))
-						cc.append(Color(0.24, 0.34, 0.17).lerp(Color(0.52, 0.59, 0.26), rng.randf() * 0.65))
-			for i in range(60):
+						cc.append(Color(0.72, 0.78, 0.72).lerp(Color(1.0, 1.0, 0.91), rng.randf()))
+			for i in range(145):
 				var x := -90.0 + cx * 30.0 + rng.randf_range(0, 30)
 				var z := -90.0 + cz * 30.0 + rng.randf_range(0, 30)
 				var y := ground_height(x, z)
 				if y < 0.8 or absf(x - path_x(z)) < 2.0 or (absf(x - 22.0) < 18 and absf(z + 59.0) < 18):
 					continue
-				if i < 7:
+				if i < 10:
 					var s := rng.randf_range(0.4, 1.9)
 					rt.append(tf(Vector3(x, y + s * 0.2, z), Vector3(s, s * 0.55, s * 0.8), rng.randf() * TAU))
-					rc.append(Color(0.38, 0.42, 0.37).lerp(Color(0.62, 0.59, 0.48), rng.randf()))
+					rc.append(Color(0.72, 0.78, 0.82).lerp(Color(1.0, 0.95, 0.86), rng.randf()))
 				else:
-					var s := rng.randf_range(0.4, 1.2)
-					gt.append(tf(Vector3(x, y + s * 0.25, z), Vector3(s * 0.6, s * 0.5, s * 0.6), rng.randf() * TAU))
-					gc.append(Color(0.28, 0.40, 0.18).lerp(Color(0.55, 0.56, 0.25), rng.randf()))
+					var s := rng.randf_range(0.23, 0.72)
+					gt.append(tf(Vector3(x, y - 0.04, z), Vector3(s, s, s), rng.randf() * TAU))
+					gc.append(Color(0.70, 0.78, 0.67).lerp(Color(1.0, 0.98, 0.82), rng.randf()))
 			_batch(trunk, trunk_mat, tt, tc)
 			_batch(crown, leaf_mat, ct, cc)
 			_batch(pine, leaf_mat, pt, pc)
-			_batch(stone, leaf_mat, rt, rc)
-			_batch(crown, grass_mat, gt, gc)
+			_batch(stone, rock_mat, rt, rc)
+			_batch(tuft, grass_mat, gt, gc)
 
 func _box(pos: Vector3, size: Vector3, material: Material, solid: bool = true) -> void:
 	var mesh := BoxMesh.new()
@@ -249,7 +247,7 @@ func _castle() -> void:
 	var x := 22.0
 	var z := -59.0
 	var base := 3.8
-	_box(Vector3(x, base - 0.2, z), Vector3(27, 0.4, 28), stone_mat)
+	# Courtyard paving is painted directly onto the terrain; no coplanar floor mesh.
 	for s in [-1, 1]:
 		var side := float(s)
 		_box(Vector3(x + side * 13, base + 3, z), Vector3(1.5, 6, 27), stone_mat)
@@ -285,3 +283,54 @@ func _castle() -> void:
 	for i in range(9):
 		for s in [-1, 1]:
 			_box(Vector3(bx - 9 + i * 2.25, 3.95, bz + float(s) * 1.5), Vector3(0.15, 1.0, 0.15), wood_mat, false)
+
+func _bough_mesh(conifer: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring_count := 12
+	var ys: Array[float] = [-0.50, -0.18, 0.18, 0.50] if conifer else [-0.75, -0.40, 0.34, 0.88]
+	var radii: Array[float] = [0.78, 1.0, 0.48, 0.04] if conifer else [0.34, 0.86, 1.0, 0.26]
+	var rings: Array = []
+	for j in range(ys.size()):
+		var row: Array[Vector3] = []
+		for i in range(ring_count):
+			var angle := TAU * float(i) / float(ring_count)
+			var jag := 1.0 + 0.12 * sin(angle * 5.0 + j * 1.7)
+			if conifer and j <= 1:
+				jag *= 1.16 if i % 2 == 0 else 0.69
+			var yy: float = ys[j] + 0.07 * sin(angle * 3.0 + j)
+			row.append(Vector3(cos(angle) * radii[j] * jag, yy, sin(angle) * radii[j] * jag))
+		rings.append(row)
+	for j in range(rings.size() - 1):
+		for i in range(ring_count):
+			var k := (i + 1) % ring_count
+			var a: Vector3 = rings[j][i]
+			var b: Vector3 = rings[j][k]
+			var c: Vector3 = rings[j + 1][i]
+			var d: Vector3 = rings[j + 1][k]
+			for v in [a, c, b, b, c, d]:
+				st.set_uv(Vector2(v.x * 0.45 + v.z * 0.34, v.y * 0.5))
+				st.add_vertex(v)
+	for i in range(ring_count):
+		var k := (i + 1) % ring_count
+		for v in [Vector3(0, ys[0], 0), rings[0][k], rings[0][i], Vector3(0, ys[-1], 0), rings[-1][i], rings[-1][k]]:
+			st.set_uv(Vector2(v.x, v.z))
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
+
+func _tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(6):
+		var a := float(i) * 2.39996
+		var side := Vector3(cos(a), 0, sin(a)) * 0.075
+		var base := Vector3(sin(a), 0, cos(a)) * 0.10
+		var tip := base * 2.7 + Vector3(0, 0.65 + 0.32 * sin(a * 2.7), 0)
+		var left := base - side
+		var right := base + side
+		for v in [left, right, tip, right, left, tip]:
+			st.set_uv(Vector2(v.x, v.y))
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()

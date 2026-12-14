@@ -30,6 +30,8 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: unwritten-path-dev-signing-v1
+      - name: Compose original woodland score
+        run: python3 tools/compose.py
       - name: Import and test startup
         shell: bash
         run: |
@@ -49,13 +51,7 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
           godot --headless --path . --export-debug Android build/the-unwritten-path.apk
           test -s build/the-unwritten-path.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: the-unwritten-path-apk
-          path: build/the-unwritten-path.apk
-          retention-days: 3
       - name: Publish direct APK download
-        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prototype-${{ github.run_number }}

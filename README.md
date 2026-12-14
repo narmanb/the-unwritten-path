@@ -13,3 +13,10 @@ Open project.godot in Godot 4.3 stable. Android export uses ARM64 and a debug si
 
 ## Limitations
 This is a rendering and walking prototype, not a full RPG. No combat, quests, interiors beyond the courtyard, swimming, or religion mechanics. Water is shallow traversal, not a swimming system. Visual quality and device FPS require real device feedback.
+
+## v0.2 – Painted woodland
+- Original HTML-style palette and wrapped, layered 64px brush textures with mipmaps.
+- Spherical baked cloud panorama, irregular tree boughs and actual blade clusters.
+- Castle paving directly on terrain, eliminating overlapping floor geometry.
+- 144/180/240/270/360/480/540/720/900/1080p, aspect-preserving internal resolution and inset touch targets.
+- Original synthesized medieval woodland music. Run `python3 tools/compose.py` before opening Godot when building locally (CI generates it automatically).

@@ -15,8 +15,10 @@ var touch_start := Vector2.ZERO
 var touch_move := Vector2.ZERO
 var yaw := 0.0
 var pitch := -0.08
-var quality_index := 1
-var heights := [270, 360, 480, 640]
+var quality_index := 4
+var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
+var music_button: Button
+var music: AudioStreamPlayer
 var fps_timer := 0.0
 
 func _ready() -> void:
@@ -55,6 +57,7 @@ func _ready() -> void:
 	player.add_child(camera)
 	camera.current = true
 	_build_hud()
+	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
 	if not OS.has_feature("mobile"):
@@ -76,14 +79,27 @@ func _build_hud() -> void:
 	hud.add_child(status)
 	quality = Button.new()
 	quality.text = "Quality: 360p"
-	quality.custom_minimum_size = Vector2(145, 44)
+	quality.custom_minimum_size = Vector2(210, 64)
+	quality.add_theme_font_size_override("font_size", 23)
+	quality.focus_mode = Control.FOCUS_NONE
 	hud.add_child(quality)
 	quality.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	quality.offset_left = -164
-	quality.offset_right = -12
-	quality.offset_top = 10
-	quality.offset_bottom = 54
+	quality.offset_left = -260
+	quality.offset_right = -38
+	quality.offset_top = 22
+	quality.offset_bottom = 90
 	quality.pressed.connect(_cycle_quality)
+	music_button = Button.new()
+	music_button.text = "Music: on"
+	music_button.focus_mode = Control.FOCUS_NONE
+	music_button.add_theme_font_size_override("font_size", 17)
+	hud.add_child(music_button)
+	music_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	music_button.offset_left = -190
+	music_button.offset_right = -38
+	music_button.offset_top = 100
+	music_button.offset_bottom = 146
+	music_button.pressed.connect(_toggle_music)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -112,6 +128,28 @@ func _resize() -> void:
 	var sz := get_viewport().get_visible_rect().size
 	var h: int = heights[quality_index]
 	view.size = Vector2i(maxi(1, roundi(h * sz.x / maxf(1.0, sz.y))), h)
+	# Use the system safe area as well as a generous rounded-corner margin.
+	var margin_x := maxf(32.0, sz.x * 0.025)
+	var margin_y := maxf(20.0, sz.y * 0.03)
+	if OS.has_feature("mobile"):
+		var safe := DisplayServer.get_display_safe_area()
+		var window_size := DisplayServer.window_get_size()
+		if safe.size.x > 0 and window_size.x > 0:
+			margin_x = maxf(margin_x, float(window_size.x - safe.end.x) * sz.x / float(window_size.x) + 20.0)
+		if safe.size.y > 0 and window_size.y > 0:
+			margin_y = maxf(margin_y, float(safe.position.y) * sz.y / float(window_size.y) + 12.0)
+	var bw := maxf(200.0, sz.y * 0.30)
+	var bh := maxf(62.0, sz.y * 0.09)
+	quality.offset_right = -margin_x
+	quality.offset_left = -margin_x - bw
+	quality.offset_top = margin_y
+	quality.offset_bottom = margin_y + bh
+	quality.add_theme_font_size_override("font_size", roundi(bh * 0.35))
+	music_button.offset_right = -margin_x
+	music_button.offset_left = -margin_x - bw * 0.8
+	music_button.offset_top = margin_y + bh + 8
+	music_button.offset_bottom = margin_y + bh + 8 + maxf(44.0, bh * 0.70)
+	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
 	quality_index = (quality_index + 1) % heights.size()
@@ -123,6 +161,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.pressed and is_instance_valid(quality):
 		if quality.get_global_rect().has_point(event.position):
 			_cycle_quality()
+			get_viewport().set_input_as_handled()
+		elif music_button.get_global_rect().has_point(event.position):
+			_toggle_music()
 			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
 		_cycle_quality()
@@ -212,3 +253,24 @@ func _physics_process(delta: float) -> void:
 	if fps_timer >= 0.4:
 		fps_timer = 0
 		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\nWoodland valley   /   %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), player.position.x, player.position.z]
+
+func _start_music() -> void:
+	music = AudioStreamPlayer.new()
+	add_child(music)
+	music.volume_db = -9.0
+	if ResourceLoader.exists("res://music/woodland.wav"):
+		var track := load("res://music/woodland.wav") as AudioStreamWAV
+		if track != null:
+			track.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			track.loop_begin = 0
+			track.loop_end = roundi(track.get_length() * track.mix_rate)
+			music.stream = track
+			music.play()
+	if music.stream == null:
+		music_button.text = "Music unavailable"
+
+func _toggle_music() -> void:
+	if music == null or music.stream == null:
+		return
+	music.stream_paused = not music.stream_paused
+	music_button.text = "Music: off" if music.stream_paused else "Music: on"

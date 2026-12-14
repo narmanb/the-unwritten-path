@@ -31,7 +31,14 @@ jobs:
           path: ~/.android/debug.keystore
           key: unwritten-path-dev-signing-v1
       - name: Compose original woodland score
-        run: python3 tools/compose.py
+        shell: bash
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends python3
+          fi
+          python3 tools/compose.py
+          test -s music/woodland.wav
       - name: Import and test startup
         shell: bash
         run: |

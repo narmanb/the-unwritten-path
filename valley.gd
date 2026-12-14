@@ -29,6 +29,20 @@ func ground_height(x: float, z: float) -> float:
 	hills += smoothstep(75.0, 103.0, edge) * (8.0 + 14.0 * absf(noise.get_noise_2d(x * 0.8 + 120, z * 0.8)))
 	return hills
 
+# Match the actual two-meter triangle mesh, not the analytic height between samples.
+func mesh_height(x: float, z: float) -> float:
+	var x0 := floorf(x / 2.0) * 2.0
+	var z0 := floorf(z / 2.0) * 2.0
+	var fx := (x - x0) / 2.0
+	var fz := (z - z0) / 2.0
+	var b := ground_height(x0 + 2.0, z0)
+	var c := ground_height(x0, z0 + 2.0)
+	if fx + fz <= 1.0:
+		var a := ground_height(x0, z0)
+		return a + (b-a)*fx + (c-a)*fz
+	var d := ground_height(x0 + 2.0, z0 + 2.0)
+	return d + (c-d)*(1.0-fx) + (b-d)*(1.0-fz)
+
 func river_x(z: float) -> float:
 	return -15.0 + sin(z * 0.045) * 9.0
 
@@ -173,7 +187,7 @@ func _woods() -> void:
 			for i in range(34):
 				var x := -90.0 + cx * 30.0 + rng.randf_range(1, 29)
 				var z := -90.0 + cz * 30.0 + rng.randf_range(1, 29)
-				var y := ground_height(x, z)
+				var y := mesh_height(x, z)
 				if y < 1.1 or absf(x - path_x(z)) < 3.5 or (absf(x - 22.0) < 20 and absf(z + 59.0) < 20):
 					continue
 				var h := rng.randf_range(5.8, 11.5)
@@ -208,7 +222,7 @@ func _woods() -> void:
 			for i in range(145):
 				var x := -90.0 + cx * 30.0 + rng.randf_range(0, 30)
 				var z := -90.0 + cz * 30.0 + rng.randf_range(0, 30)
-				var y := ground_height(x, z)
+				var y := mesh_height(x, z)
 				if y < 0.8 or absf(x - path_x(z)) < 2.0 or (absf(x - 22.0) < 18 and absf(z + 59.0) < 18):
 					continue
 				if i < 10:
@@ -288,8 +302,8 @@ func _bough_mesh(conifer: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ring_count := 12
-	var ys: Array[float] = [-0.50, -0.18, 0.18, 0.50] if conifer else [-0.75, -0.40, 0.34, 0.88]
-	var radii: Array[float] = [0.78, 1.0, 0.48, 0.04] if conifer else [0.34, 0.86, 1.0, 0.26]
+	var ys: Array = [-0.50, -0.18, 0.18, 0.50] if conifer else [-0.75, -0.40, 0.34, 0.88]
+	var radii: Array = [0.78, 1.0, 0.48, 0.04] if conifer else [0.34, 0.86, 1.0, 0.26]
 	var rings: Array = []
 	for j in range(ys.size()):
 		var row: Array[Vector3] = []
@@ -308,7 +322,7 @@ func _bough_mesh(conifer: bool) -> ArrayMesh:
 			var b: Vector3 = rings[j][k]
 			var c: Vector3 = rings[j + 1][i]
 			var d: Vector3 = rings[j + 1][k]
-			for v in [a, c, b, b, c, d]:
+			for v in [a, b, c, b, d, c]:
 				st.set_uv(Vector2(v.x * 0.45 + v.z * 0.34, v.y * 0.5))
 				st.add_vertex(v)
 	for i in range(ring_count):

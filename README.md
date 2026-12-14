@@ -9,7 +9,7 @@ Original procedural artwork in Godot 4.3, with an explorable forest valley, rive
 WASD / left stick: move. Mouse / right stick: look. Shift / gamepad south button: sprint. Touch: drag left side to move, right side to look. Quality button changes internal resolution. Desktop F11 toggles fullscreen. Android immersive landscape by default.
 
 ## Build
-Open project.godot in Godot 4.3 stable. Android export uses ARM64 and a debug signature. Actions builds an APK and publishes a prerelease when permissions allow; an artifact is also retained for 3 days. CI caches a development signing key; reinstall if the cache is lost and signature changes. No release signing credentials in the repository.
+Open project.godot in Godot 4.3 stable. Android export uses ARM64 and a debug signature. Actions builds an APK and publishes a direct APK prerelease when permissions allow. CI caches a development signing key; reinstall if the cache is lost and signature changes. No release signing credentials in the repository.
 
 ## Limitations
 This is a rendering and walking prototype, not a full RPG. No combat, quests, interiors beyond the courtyard, swimming, or religion mechanics. Water is shallow traversal, not a swimming system. Visual quality and device FPS require real device feedback.

@@ -74,7 +74,7 @@ static func make_sky() -> ImageTexture:
 			var c := base
 			if h > -0.06:
 				var q := Vector3(d.x * 4.2, h * 7.0, d.z * 4.2)
-				var f := 0.50 + n.get_noise_3dv(q) * 0.52 + n.get_noise_3dv(q * 2.1 + Vector3(8, 3, 7)) * 0.23 + n.get_noise_3dv(q * 4.3) * 0.11
+				var f := 0.50 + n.get_noise_3d(q.x, q.y, q.z) * 0.52 + n.get_noise_3d(q.x * 2.1 + 8.0, q.y * 2.1 + 3.0, q.z * 2.1 + 7.0) * 0.23 + n.get_noise_3d(q.x * 4.3, q.y * 4.3, q.z * 4.3) * 0.11
 				var mask := smoothstep(0.42, 0.49, f) * smoothstep(-0.06, 0.19, h)
 				var band := clampi(floori((f - 0.41) * 17.0), 0, 4)
 				c = c.lerp(cloud_colors[band], mask * 0.94)

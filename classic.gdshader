@@ -26,11 +26,11 @@ void fragment(){
 		// HTML terrain rule adapted to the newer, unchanged valley geography.
 		uv=p.xz/5.0;
 		float patch=paint(0.0,p.xz/22.0+vec2(.31,.17)).r;
-		float path=abs(p.x-(17.0+sin(p.z*.052)*6.0));
+		float path=abs(p.x-mix(17.0+sin(p.z*.052)*6.0,22.0,1.0-smoothstep(-46.0,-22.0,p.z)));
 		float bank=abs(p.x-(-15.0+sin(p.z*.045)*9.0));
 		float lake=length(p.xz+vec2(27.0,41.0));
 		t=patch>.29?12.0:0.0;
-		if(abs(n.y)<.72||p.y>12.0){t=2.0;}
+		if(abs(n.y)<.72||p.y>21.0){t=2.0;}
 		if(path<2.1+patch*1.1||bank<5.9||lake<20.0){t=1.0;}
 		if(abs(p.x-22.0)<13.4&&abs(p.z+59.0)<13.9){t=7.0;uv=p.xz/3.2;}
 		vec3 face=normalize(cross(dFdx(p),dFdy(p)));
@@ -62,7 +62,9 @@ void fragment(){
 	}
 	c=paint(t,uv)*c*shade*tint.rgb;
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
-	float fog=clamp(1.0-exp(-d*.0105),0.0,.91);
+	float fog=clamp(1.0-exp(-d*(kind==8?.0079:.0105)),0.0,.91);
 	vec3 haze=mix(vec3(.35,.42,.48),vec3(.53,.58,.57),clamp((p.y+2.0)/38.0,0.0,1.0));
+	// Only the distance gets cooler; the existing foreground colors stay intact.
+	haze=mix(haze,vec3(.43,.49,.56),smoothstep(38.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
 }

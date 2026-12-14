@@ -6,6 +6,8 @@ const WATER = preload("res://water.gdshader")
 const Classic = preload("res://classic.gd")
 const CLASSIC_SHADER = preload("res://classic.gdshader")
 const CLASSIC_WATER = preload("res://classic_water.gdshader")
+const Vista = preload("res://vista.gd")
+const CASTLE_BASE := 14.5
 var atlas: ImageTexture
 var classic_mode := false
 var swaps: Array[Dictionary] = []
@@ -29,15 +31,20 @@ var paints: Dictionary
 
 func ground_height(x: float, z: float) -> float:
 	var hills := 4.1 + noise.get_noise_2d(x, z) * 5.0 + noise.get_noise_2d(x * 2.8, z * 2.8) * 0.9
+	# A broad wooded rise provides a visible landmark from the valley floor.
+	var dx := x - 22.0
+	var dz := z + 59.0
+	hills += 11.7 * exp(-(dx*dx / 950.0 + dz*dz / 1350.0))
 	var river := absf(x - river_x(z))
 	var lake := Vector2(x + 27, z + 41).length()
 	hills = lerpf(-0.95, hills, smoothstep(3.3, 9.0, river))
 	hills = lerpf(-1.15, hills, smoothstep(17.0, 24.0, lake))
 	var castle_dist := maxf(absf(x - 22.0) / 17.0, absf(z + 59.0) / 18.0)
-	hills = lerpf(3.8, hills, smoothstep(0.85, 1.3, castle_dist))
+	hills = lerpf(CASTLE_BASE, hills, smoothstep(0.85, 1.85, castle_dist))
 	var path_dist := absf(x - path_x(z))
 	if path_dist < 4.0 and river > 10.0 and lake > 25.0:
-		hills = lerpf(3.8, hills, smoothstep(1.4, 4.0, path_dist))
+			var path_y := lerpf(3.8, CASTLE_BASE, 1.0 - smoothstep(-45.0, -8.0, z))
+		hills = lerpf(path_y, hills, smoothstep(1.4, 4.0, path_dist))
 	var edge := maxf(absf(x), absf(z))
 	hills += smoothstep(75.0, 103.0, edge) * (8.0 + 14.0 * absf(noise.get_noise_2d(x * 0.8 + 120, z * 0.8)))
 	return hills
@@ -60,7 +67,7 @@ func river_x(z: float) -> float:
 	return -15.0 + sin(z * 0.045) * 9.0
 
 func path_x(z: float) -> float:
-	return 17.0 + sin(z * 0.052) * 6.0
+	return lerpf(17.0 + sin(z * 0.052) * 6.0, 22.0, 1.0 - smoothstep(-46.0, -22.0, z))
 
 func _ready() -> void:
 	noise.seed = 43681
@@ -213,6 +220,13 @@ func _woods() -> void:
 			for i in range(34):
 				var x := -90.0 + cx * 30.0 + rng.randf_range(1, 29)
 				var z := -90.0 + cz * 30.0 + rng.randf_range(1, 29)
+				# Maintain a view corridor from the road to the hilltop castle.
+				# Move potentially obstructing trees outward instead of deleting the forest.
+				if z < 36.0 and z > -41.0:
+					var view_x := lerpf(15.0, 22.0, clampf((54.0-z)/113.0,0.0,1.0))
+					var clearance := lerpf(8.5, 5.5, clampf((36.0-z)/77.0,0.0,1.0))
+					if absf(x-view_x) < clearance:
+						x = view_x + (clearance + absf(x-view_x)*0.45) * (-1.0 if x < view_x else 1.0)
 				var y := mesh_height(x, z)
 				if y < 1.1 or absf(x - path_x(z)) < 3.5 or (absf(x - 22.0) < 20 and absf(z + 59.0) < 20):
 					continue
@@ -287,7 +301,7 @@ func _box(pos: Vector3, size: Vector3, material: Material, solid: bool = true) -
 func _castle() -> void:
 	var x := 22.0
 	var z := -59.0
-	var base := 3.8
+	var base := CASTLE_BASE
 	# Courtyard paving is painted directly onto the terrain; no coplanar floor mesh.
 	for s in [-1, 1]:
 		var side := float(s)
@@ -312,6 +326,9 @@ func _castle() -> void:
 	for j in range(4):
 		for side in [-1, 1]:
 			_box(Vector3(x - 4.5 + j * 3, base + 9, z - 6 + float(side) * 4.4), Vector3(1.2, 1.0, 1.2), stone_mat, false)
+	# Taller central watchtower breaks the low rectangular skyline.
+	_box(Vector3(x, base + 12.5, z - 6), Vector3(5.8, 9.0, 5.6), stone_mat)
+	_box(Vector3(x, base + 17.0, z - 6), Vector3(6.6, 0.75, 6.4), stone_mat)
 	# A crossing near the river's narrow section. Deck is elevated; low approach steps.
 	var bz := 15.0
 	var bx := river_x(bz)
@@ -404,37 +421,21 @@ func _classic_scenery() -> void:
 	classic_extras = Node3D.new()
 	classic_extras.name = "Classic skyline"
 	add_child(classic_extras)
-	var prng := RandomNumberGenerator.new()
-	prng.seed = 90215
-	var peak_mesh := Classic.peak()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = peak_mesh
-	mm.instance_count = 38
-	for i in range(38):
-		var a := float(i)*TAU/38.0+prng.randf_range(-.06,.06)
-		var d := prng.randf_range(129.0,180.0)
-		var r := prng.randf_range(19.0,36.0)
-		var h := prng.randf_range(27.0,65.0)
-		mm.set_instance_transform(i,tf(Vector3(cos(a)*d,-3,sin(a)*d),Vector3(r,h,r),prng.randf()*TAU))
-	var peaks := MultiMeshInstance3D.new()
-	peaks.multimesh = mm
-	peaks.material_override = _classic_mat(8)
-	peaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	classic_extras.add_child(peaks)
+	# Continuous, faceted mountain ranges with a wooded foreground ridge.
+	Vista.populate(classic_extras, _classic_mat(8), _classic_mat(1), classic_pine)
 	var roof_mesh := Classic.roof()
 	for sx in [-1,1]:
 		for sz in [-1,1]:
 			var roof := MeshInstance3D.new()
 			roof.mesh = roof_mesh
 			roof.material_override = _classic_mat(9)
-			roof.position = Vector3(22.0+13.0*float(sx),13.8,-59.0+13.0*float(sz))
-			roof.scale = Vector3(3.25,6.0,3.25)
+			roof.position = Vector3(22.0+13.0*float(sx),CASTLE_BASE+10.0,-59.0+13.0*float(sz))
+			roof.scale = Vector3(3.25, 6.0 + (1.4 if sx == -1 else 0.0), 3.25)
 			classic_extras.add_child(roof)
 	var keep := MeshInstance3D.new()
 	keep.mesh = roof_mesh
 	keep.material_override = _classic_mat(9)
-	keep.position = Vector3(22.0,13.4,-65.0)
-	keep.scale = Vector3(5.9,8.0,5.9)
+	keep.position = Vector3(22.0, CASTLE_BASE+17.35, -65.0)
+	keep.scale = Vector3(3.8, 9.5, 3.8)
 	classic_extras.add_child(keep)
 	classic_extras.visible = false

@@ -298,7 +298,7 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_classic(classic_mode)
-	camera.far = 280.0 if classic_mode else 190.0
+	camera.far = 350.0 if classic_mode else 190.0
 	style_button.text = "Style: Classic" if classic_mode else "Style: Modern"
 
 func _toggle_style() -> void:

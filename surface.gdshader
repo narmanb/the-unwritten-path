@@ -26,13 +26,13 @@ void fragment() {
 		vec3 grass = texture(grass_tex, uv).rgb;
 		vec3 dirt = texture(dirt_tex, uv).rgb;
 		float patch = texture(grass_tex, p.xz / 21.0 + vec2(0.31, 0.17)).r;
-		float path = abs(p.x - (17.0 + sin(p.z * 0.052) * 6.0));
+		float path = abs(p.x - mix(17.0 + sin(p.z * 0.052) * 6.0,22.0,1.0-smoothstep(-46.0,-22.0,p.z)));
 		float bank = abs(p.x - (-15.0 + sin(p.z * 0.045) * 9.0));
 		float lake = length(p.xz + vec2(27.0, 41.0));
 		float road = 1.0 - smoothstep(1.6, 2.6, path + (patch - 0.24) * 4.0);
 		float shore = max(1.0 - smoothstep(4.8, 7.2, bank), 1.0 - smoothstep(18.5, 22.5, lake));
 		col = mix(grass * mix(0.78, 1.23, smoothstep(0.12, 0.37, patch)), dirt, max(road, shore));
-		float cliff = max(smoothstep(0.30, 0.68, 1.0 - abs(n.y)), smoothstep(9.5, 18.0, p.y));
+		float cliff = max(smoothstep(0.30, 0.68, 1.0 - abs(n.y)), smoothstep(15.5, 23.0, p.y));
 		col = mix(col, texture(rock_tex, wall / 4.0).rgb, cliff);
 		vec2 courtyard = abs(p.xz - vec2(22.0, -59.0));
 		float paved = (1.0 - step(13.4, courtyard.x)) * (1.0 - step(13.9, courtyard.y));

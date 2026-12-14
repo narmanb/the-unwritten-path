@@ -26,3 +26,6 @@ This is a rendering and walking prototype, not a full RPG. No combat, quests, in
 - Classic uses ported cone/bough/crown, grass and rock geometry, plus distant angular mountains and castle roofs. Shared instanced batches switch mesh/material; no duplicate forests or extra collision objects.
 - Modern switches back to v0.2 materials and geometry without moving the player. Style button, controller X or F3. Quality and music controls remain independent.
 - Visual parity and mobile performance require on-device testing.
+
+## v0.4 – Painted vistas
+Based on the supplied Hollowmere recording: preserve near-field brush artwork and create long-distance composition through real geometry. The shared castle sits on a wooded hill with a gently rising road and a higher keep; the road-to-castle view corridor is opened. Classic adds continuous textured mountain ridges, distant evergreen clusters, and progressive blue-gray aerial perspective. Modern shares the new playable terrain, not the Classic-only backdrop. No screen filter, new imported images, dynamic shadows or extra scenic physics. Visual parity and FPS remain unverified until Android testing.

@@ -100,7 +100,7 @@ void fragment(){
 	// actual pixel footprint, rather than smearing the completed image.
 	vec2 footprint_uv=abs(dFdx(uv))+abs(dFdy(uv));
 	float footprint=max(max(footprint_uv.x,footprint_uv.y)*128.0,0.001);
-	if(motion_paint>0 && d<28.0 && kind!=8 && kind!=10){
+	if(motion_paint>0 && d<58.0 && kind!=8 && kind!=10){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		vec3 detail;
 		if(target<8.0){
@@ -110,7 +110,24 @@ void fragment(){
 		}else{
 			detail=mix(pigment(tile,uv*18.0+vec2(.16,.73)),pigment(tile,uv*36.0+vec2(.42,.29)),smoothstep(18.0,36.0,target));
 		}
-		float weight=.89*(1.0-smoothstep(12.0,28.0,d));
+		// Match the local average luminance of the fine pigment to the
+		// underlying material so the blend cannot create a pale ring.
+		vec3 reference=mix(calm_pigment(tile,uv,4.0),calm_pigment(tile,uv*.29+vec2(.31,.47),3.0),.25+smoothstep(24.0,125.0,d)*.35);
+		if(near_detail){
+			reference=mix(reference,calm_pigment(tile,uv*3.5+vec2(.27,.41),4.0),.68*(1.0-smoothstep(8.0,26.0,d)));
+		}
+		vec3 detail_mean;
+		if(target<8.0){
+			detail_mean=mix(calm_pigment(tile,uv*3.5+vec2(.27,.41),4.0),calm_pigment(tile,uv*8.0+vec2(.61,.18),4.0),smoothstep(3.5,8.0,target));
+		}else if(target<18.0){
+			detail_mean=mix(calm_pigment(tile,uv*8.0+vec2(.61,.18),4.0),calm_pigment(tile,uv*18.0+vec2(.16,.73),4.0),smoothstep(8.0,18.0,target));
+		}else{
+			detail_mean=mix(calm_pigment(tile,uv*18.0+vec2(.16,.73),4.0),calm_pigment(tile,uv*36.0+vec2(.42,.29),4.0),smoothstep(18.0,36.0,target));
+		}
+		vec3 lum_weights=vec3(.2126,.7152,.0722);
+		float correction=clamp(dot(reference,lum_weights)/max(dot(detail_mean,lum_weights),.06),.65,1.40);
+		detail*=mix(1.0,correction,.85);
+		float weight=.89*(1.0-smoothstep(9.0,58.0,d));
 		// Keep the large-scale brushwork underneath, with sharper irregular
 		// marks on top; no time-varying random noise.
 		c=mix(c,detail,weight);

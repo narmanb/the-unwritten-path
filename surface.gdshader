@@ -118,10 +118,18 @@ void fragment() {
 		float footprint_stable=footprint;
 		if(kind==0){footprint_stable=max(length(dFdx(p)),length(dFdy(p)))*64.0/4.5;}
 		vec4 w=grain_weights(footprint_stable);
-		vec3 g0=grain_residual(art_tile,art_uv*3.5+vec2(.27,.41));
-		vec3 g1=grain_residual(art_tile,art_uv*8.0+vec2(.61,.18));
-		vec3 g2=grain_residual(art_tile,art_uv*18.0+vec2(.16,.73));
-		vec3 g3=grain_residual(art_tile,art_uv*36.0+vec2(.42,.29));
+		vec2 grain_uv0=art_uv*3.5+vec2(.27,.41);
+		vec3 grain_mean0=ink(art_tile,grain_uv0,3.0);
+		vec3 g0=clamp((terrain_sample(art_tile,grain_uv0,d,ink(art_tile,grain_uv0,0.0))-grain_mean0)/max(grain_mean0,vec3(.12)),vec3(-.60),vec3(.60));
+		vec2 grain_uv1=art_uv*8.0+vec2(.61,.18);
+		vec3 grain_mean1=ink(art_tile,grain_uv1,3.0);
+		vec3 g1=clamp((terrain_sample(art_tile,grain_uv1,d,ink(art_tile,grain_uv1,0.0))-grain_mean1)/max(grain_mean1,vec3(.12)),vec3(-.60),vec3(.60));
+		vec2 grain_uv2=art_uv*18.0+vec2(.16,.73);
+		vec3 grain_mean2=ink(art_tile,grain_uv2,3.0);
+		vec3 g2=clamp((terrain_sample(art_tile,grain_uv2,d,ink(art_tile,grain_uv2,0.0))-grain_mean2)/max(grain_mean2,vec3(.12)),vec3(-.60),vec3(.60));
+		vec2 grain_uv3=art_uv*36.0+vec2(.42,.29);
+		vec3 grain_mean3=ink(art_tile,grain_uv3,3.0);
+		vec3 g3=clamp((terrain_sample(art_tile,grain_uv3,d,ink(art_tile,grain_uv3,0.0))-grain_mean3)/max(grain_mean3,vec3(.12)),vec3(-.60),vec3(.60));
 		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*min(1.65,inversesqrt(dot(w,w)));
 		col*=clamp(vec3(1.0)+grain*1.3*(1.0-smoothstep(7.0,62.0,d)),vec3(.55),vec3(1.45));
 	}

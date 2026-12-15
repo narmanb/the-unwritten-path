@@ -4,11 +4,21 @@ uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 uniform sampler2D canopy : filter_linear, repeat_disable;
 uniform int kind = 0;
 uniform bool near_detail = false;
+uniform int motion_paint = 0;
+uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 pigment(float tile,vec2 uv){
 	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+floor(fract(uv)*128.0)+.5)/512.0;
-	return texture(atlas,px).rgb;
+	return textureLod(atlas,px,0.0).rgb;
+}
+// Sample within each palette tile at a controlled mip level. The inset
+// prevents neighboring atlas tiles bleeding into the selected material.
+vec3 calm_pigment(float tile,vec2 uv,float lod){
+	float margin=exp2(ceil(lod))*0.5;
+	vec2 cell=clamp(fract(uv)*128.0,vec2(margin),vec2(128.0-margin));
+	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+cell)/512.0;
+	return textureLod(smooth_atlas,px,lod).rgb;
 }
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -84,6 +94,33 @@ void fragment(){
 		float detail_weight=0.68*(1.0-smoothstep(8.0,26.0,d));
 		vec3 fine=pigment(tile,uv*3.5+vec2(.27,.41));
 		c=mix(c,fine,detail_weight);
+	}
+	// The missing close-up texture detail is a projected-size problem.
+	// Select a blend of fixed world-space detail scales according to the
+	// actual pixel footprint, rather than smearing the completed image.
+	vec2 footprint_uv=abs(dFdx(uv))+abs(dFdy(uv));
+	float footprint=max(max(footprint_uv.x,footprint_uv.y)*128.0,0.001);
+	if(motion_paint>0 && d<28.0 && kind!=8 && kind!=10){
+		float target=clamp(3.6/footprint,3.5,36.0);
+		vec3 detail;
+		if(target<8.0){
+			detail=mix(pigment(tile,uv*3.5+vec2(.27,.41)),pigment(tile,uv*8.0+vec2(.61,.18)),smoothstep(3.5,8.0,target));
+		}else if(target<18.0){
+			detail=mix(pigment(tile,uv*8.0+vec2(.61,.18)),pigment(tile,uv*18.0+vec2(.16,.73)),smoothstep(8.0,18.0,target));
+		}else{
+			detail=mix(pigment(tile,uv*18.0+vec2(.16,.73)),pigment(tile,uv*36.0+vec2(.42,.29)),smoothstep(18.0,36.0,target));
+		}
+		float weight=.89*(1.0-smoothstep(12.0,28.0,d));
+		// Keep the large-scale brushwork underneath, with sharper irregular
+		// marks on top; no time-varying random noise.
+		c=mix(c,detail,weight);
+	}
+	if(motion_paint==2 && d>26.0){
+		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,4.0);
+		vec3 base_filtered=calm_pigment(tile,uv,lod);
+		vec3 broad_filtered=calm_pigment(tile,uv*.29+vec2(.31,.47),max(0.0,lod-1.75));
+		vec3 stable=mix(base_filtered,broad_filtered,.25+smoothstep(24.0,125.0,d)*.35);
+		c=mix(c,stable,.90*smoothstep(26.0,48.0,d));
 	}
 	c*=instance_col*tone;
 	float paint_light=clamp((tone-.55)*1.8,0.0,1.0);

@@ -22,7 +22,7 @@ var style_button: Button
 var effect_button: Button
 var effect_quad: MeshInstance3D
 var effect_material: ShaderMaterial
-var effect_mode := 6
+var effect_mode := 5
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check"]
 const ART_EFFECT = preload("res://art_reconstruct.gdshader")
 var style_mode := 0

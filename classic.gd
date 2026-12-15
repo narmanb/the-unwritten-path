@@ -91,6 +91,7 @@ func make_atlas() -> ImageTexture:
 				var x := floori(random()*64.0)
 				var y := floori(random()*64.0)
 				rect(img,ox,oy,x,y,mini(64-x,floori(between(3,19))),1,p[floori(between(1,5))])
+	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 # The HTML renderer used explicit cone facets and angular bough quads.

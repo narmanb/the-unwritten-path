@@ -3,6 +3,7 @@ render_mode unshaded, cull_disabled, fog_disabled;
 uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 uniform sampler2D canopy : filter_linear, repeat_disable;
 uniform int kind = 0;
+uniform bool near_detail = false;
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 pigment(float tile,vec2 uv){
@@ -76,6 +77,14 @@ void fragment(){
 	// Broad color masses remain visible at 1080p. No screen-space pixelation.
 	vec3 broad=pigment(tile,uv*.29+vec2(.31,.47));
 	c=mix(c,broad,.25+smoothstep(24.0,125.0,d)*.35);
+	// Optional second experiment: the coarse foreground view needs small
+	// painted marks to merge. Use a fixed world-space pigment frequency;
+	// fade the contribution with distance, never animate or rescale the UVs.
+	if (near_detail && d<26.0 && kind!=8 && kind!=10) {
+		float detail_weight=0.68*(1.0-smoothstep(8.0,26.0,d));
+		vec3 fine=pigment(tile,uv*3.5+vec2(.27,.41));
+		c=mix(c,fine,detail_weight);
+	}
 	c*=instance_col*tone;
 	float paint_light=clamp((tone-.55)*1.8,0.0,1.0);
 	c=mix(c*vec3(.76,.85,1.14),c*vec3(1.16,1.06,.82),paint_light);

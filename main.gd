@@ -27,6 +27,14 @@ var effect_mode := 6
 var sampling_mode := 0
 var sampling_button: Button
 const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test", "Scene flat"]
+# Shown in the Art / Ground cycles; hidden modes keep their stable ids and code.
+const VISIBLE_EFFECT_IDS = [0,5,6,10]
+const VISIBLE_GROUND_IDS = [0,3,4]
+# Astra grain motion: Native = unchanged sampling; Even = fixed per-pixel
+# sample offsets that stop calm/scintillating stripes alternating in motion.
+const MOTION_NAMES = ["Native", "Even"]
+var grain_motion := 0
+var motion_button: Button
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
@@ -73,6 +81,7 @@ func _ready() -> void:
 	_build_hud()
 	_apply_effect()
 	_apply_style()
+	_apply_motion()
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -131,6 +140,11 @@ func _build_hud() -> void:
 	hud.add_child(sampling_button)
 	sampling_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	sampling_button.pressed.connect(_cycle_sampling)
+	motion_button = Button.new()
+	motion_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(motion_button)
+	motion_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	motion_button.pressed.connect(_cycle_motion)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -197,6 +211,11 @@ func _resize() -> void:
 	sampling_button.offset_top = effect_button.offset_bottom + 8
 	sampling_button.offset_bottom = sampling_button.offset_top + bh
 	sampling_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
+	motion_button.offset_right = -margin_x
+	motion_button.offset_left = -margin_x - bw * 1.12
+	motion_button.offset_top = sampling_button.offset_bottom + 8
+	motion_button.offset_bottom = motion_button.offset_top + bh
+	motion_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -222,6 +241,9 @@ func _input(event: InputEvent) -> void:
 		elif sampling_button.get_global_rect().has_point(event.position):
 			_cycle_sampling()
 			get_viewport().set_input_as_handled()
+		elif motion_button.get_global_rect().has_point(event.position):
+			_cycle_motion()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
@@ -231,6 +253,8 @@ func _input(event: InputEvent) -> void:
 			_cycle_effect()
 		elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			_cycle_sampling()
+		elif event.button_index == JOY_BUTTON_RIGHT_STICK:
+			_cycle_motion()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -247,6 +271,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_effect()
 		if event.keycode == KEY_F5:
 			_cycle_sampling()
+		if event.keycode == KEY_F6:
+			_cycle_motion()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -325,7 +351,7 @@ func _physics_process(delta: float) -> void:
 	if fps_timer >= 0.4:
 		fps_timer = 0
 		world.update_painted_lod(player.global_position)
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode])).to_upper(), player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode]) + (" / EVEN MOTION" if grain_motion == 1 else "")).to_upper(), player.position.x, player.position.z]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()
@@ -354,6 +380,7 @@ func _apply_style() -> void:
 	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
+	world.set_grain_motion(grain_motion)
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -394,8 +421,17 @@ func _apply_effect() -> void:
 	effect_button.text = "Art: bypassed" if sampling_mode == 4 else "Art: %s" % EFFECT_NAMES[effect_mode]
 
 func _cycle_effect() -> void:
-	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
+	var i := VISIBLE_EFFECT_IDS.find(effect_mode)
+	effect_mode = VISIBLE_EFFECT_IDS[(i + 1) % VISIBLE_EFFECT_IDS.size()]
 	_apply_effect()
+
+func _apply_motion() -> void:
+	world.set_grain_motion(grain_motion)
+	motion_button.text = "Motion: %s" % MOTION_NAMES[grain_motion]
+
+func _cycle_motion() -> void:
+	grain_motion = (grain_motion + 1) % MOTION_NAMES.size()
+	_apply_motion()
 
 func _apply_sampling() -> void:
 	world.set_scene_flat(false)
@@ -404,6 +440,7 @@ func _apply_sampling() -> void:
 	sampling_button.text = "Ground: %s" % SAMPLING_NAMES[sampling_mode]
 
 func _cycle_sampling() -> void:
-	sampling_mode = (sampling_mode + 1) % SAMPLING_NAMES.size()
+	var i := VISIBLE_GROUND_IDS.find(sampling_mode)
+	sampling_mode = VISIBLE_GROUND_IDS[(i + 1) % VISIBLE_GROUND_IDS.size()]
 	_apply_sampling()
 	_apply_effect()

@@ -6,6 +6,29 @@ uniform int kind = 0;
 uniform bool near_detail = false;
 uniform int motion_paint = 0;
 uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
+// Astra investigation ladder. 0 = untouched artwork. Other values are
+// diagnostic isolation views only and are never the default.
+uniform int astra_diag = 0;
+// Grain motion (Astra). 0 = Native: every pixel samples its own centre, as
+// before. 1 = Even: each screen pixel keeps a fixed, never-changing offset of
+// its sample point inside its own footprint, applied only to layers that are
+// minified there. Stills keep the same statistics; in motion the rows whose
+// walking flow is a whole number of pixels stop re-sampling identical points,
+// so calm and scintillating stripes no longer alternate.
+uniform int grain_motion = 0;
+vec2 even_offset(vec2 fc){
+	float a=fract(52.9829189*fract(dot(fc,vec2(.06711056,.00583715))));
+	float b=fract(52.9829189*fract(dot(fc.yx+vec2(5.0,11.0),vec2(.06711056,.00583715))));
+	return vec2(a,b)-.5;
+}
+float grain_gate(float texels_per_pixel){
+	return smoothstep(.75,1.5,texels_per_pixel);
+}
+// o.xy/o.zw = per-pixel offset along screen x/y in base uv units;
+// s = base texels per pixel along screen x/y. k = the layer's uv scale.
+vec2 jit(vec2 u,float k,vec4 o,vec2 s){
+	return u+o.xy*grain_gate(k*s.x)+o.zw*grain_gate(k*s.y);
+}
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 pigment(float tile,vec2 uv){
@@ -118,16 +141,24 @@ void fragment(){
 		tone=.29;
 		uv=plane/3.0;
 	}
-	vec3 c=terrain_sample(tile,uv,d);
+	vec4 jo=vec4(0.0);
+	vec2 js=vec2(0.0);
+	if(grain_motion==1){
+		vec2 ddx=dFdx(uv),ddy=dFdy(uv);
+		vec2 e=even_offset(FRAGCOORD.xy);
+		jo=vec4(ddx*e.x,ddy*e.y);
+		js=vec2(length(ddx),length(ddy))*128.0;
+	}
+	vec3 c=terrain_sample(tile,jit(uv,1.0,jo,js),d);
 	// Broad color masses remain visible at 1080p. No screen-space pixelation.
-	vec3 broad=terrain_sample(tile,uv*.29+vec2(.31,.47),d);
+	vec3 broad=terrain_sample(tile,jit(uv,.29,jo,js)*.29+vec2(.31,.47),d);
 	c=mix(c,broad,.25+smoothstep(24.0,125.0,d)*.35);
 	// Optional second experiment: the coarse foreground view needs small
 	// painted marks to merge. Use a fixed world-space pigment frequency;
 	// fade the contribution with distance, never animate or rescale the UVs.
 	if (near_detail && d<26.0 && kind!=8 && kind!=10) {
 		float detail_weight=0.68*(1.0-smoothstep(8.0,26.0,d));
-		vec3 fine=terrain_sample(tile,uv*3.5+vec2(.27,.41),d);
+		vec3 fine=terrain_sample(tile,jit(uv,3.5,jo,js)*3.5+vec2(.27,.41),d);
 		c=mix(c,fine,detail_weight);
 	}
 	// The missing close-up texture detail is a projected-size problem.
@@ -139,11 +170,11 @@ void fragment(){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		vec3 detail;
 		if(target<8.0){
-			detail=mix(terrain_sample(tile,uv*3.5+vec2(.27,.41),d),terrain_sample(tile,uv*8.0+vec2(.61,.18),d),smoothstep(3.5,8.0,target));
+			detail=mix(terrain_sample(tile,jit(uv,3.5,jo,js)*3.5+vec2(.27,.41),d),terrain_sample(tile,jit(uv,8.0,jo,js)*8.0+vec2(.61,.18),d),smoothstep(3.5,8.0,target));
 		}else if(target<18.0){
-			detail=mix(terrain_sample(tile,uv*8.0+vec2(.61,.18),d),terrain_sample(tile,uv*18.0+vec2(.16,.73),d),smoothstep(8.0,18.0,target));
+			detail=mix(terrain_sample(tile,jit(uv,8.0,jo,js)*8.0+vec2(.61,.18),d),terrain_sample(tile,jit(uv,18.0,jo,js)*18.0+vec2(.16,.73),d),smoothstep(8.0,18.0,target));
 		}else{
-			detail=mix(terrain_sample(tile,uv*18.0+vec2(.16,.73),d),terrain_sample(tile,uv*36.0+vec2(.42,.29),d),smoothstep(18.0,36.0,target));
+			detail=mix(terrain_sample(tile,jit(uv,18.0,jo,js)*18.0+vec2(.16,.73),d),terrain_sample(tile,jit(uv,36.0,jo,js)*36.0+vec2(.42,.29),d),smoothstep(18.0,36.0,target));
 		}
 		// Match the local average luminance of the fine pigment to the
 		// underlying material so the blend cannot create a pale ring.
@@ -193,8 +224,9 @@ void fragment(){
 	// Fixed Grain: stable UV frequencies and constant weights everywhere.
 	// No camera distance, projected footprint, mip selection or octave swaps.
 	if(motion_paint==4 && kind!=10){
-		vec2 u1=uv*5.7+vec2(.27,.41);
-		vec2 u2=vec2(uv.x*.86-uv.y*.51,uv.x*.51+uv.y*.86)*13.3+vec2(.61,.18);
+		vec2 u1=jit(uv,5.7,jo,js)*5.7+vec2(.27,.41);
+		vec2 uj=jit(uv,13.3,jo,js);
+		vec2 u2=vec2(uj.x*.86-uj.y*.51,uj.x*.51+uj.y*.86)*13.3+vec2(.61,.18);
 		vec3 fine1=pigment(tile,u1);
 		vec3 fine2=pigment(tile,u2);
 		vec3 fine=mix(fine1,fine2,.32);
@@ -224,4 +256,46 @@ void fragment(){
 	haze=mix(haze,vec3(.36,.41,.53),smoothstep(30.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
 	if(kind==0 && ground_sampling==3){ALBEDO=vec3(.32,.40,.27);}
+	// Astra diagnostic ladder: add one ingredient at a time.
+	// 1 one texture, one tile, nearest; no broad layer, light, fog or grain
+	// 2 = 1 + broad 0.29x layer   3 = 2 + region tile switching
+	// 4 = 3 + stepped light/canopy (no fog)   6 = synthetic white-noise texels
+	// 7 = 1 with mip-filtered sampling (aliasing control)
+	// 8 = stepped light/canopy on a constant colour, no texture
+	// 9 = texel footprint: red = log2 texels per pixel across, green = down
+	if(astra_diag>0){
+		float dt=tile;
+		vec2 du=uv;
+		if(kind==0 && astra_diag!=3 && astra_diag!=4){dt=0.0;du=top/6.8;}
+		vec2 dj=du;
+		if(grain_motion==1){
+			vec2 e=even_offset(FRAGCOORD.xy);
+			vec2 ddx=dFdx(du),ddy=dFdy(du);
+			dj=jit(du,1.0,vec4(ddx*e.x,ddy*e.y),vec2(length(ddx),length(ddy))*128.0);
+		}
+		vec3 q=pigment(dt,dj);
+		if(astra_diag>=2 && astra_diag<=4){
+			q=mix(q,pigment(dt,du*.29+vec2(.31,.47)),.25+smoothstep(24.0,125.0,d)*.35);
+		}
+		if(astra_diag==4 || astra_diag==8){
+			if(astra_diag==8){q=vec3(.46,.52,.36);}
+			q*=instance_col*tone;
+			float pl=clamp((tone-.55)*1.8,0.0,1.0);
+			q=mix(q*vec3(.76,.85,1.14),q*vec3(1.16,1.06,.82),pl);
+		}
+		if(astra_diag==6){
+			vec2 cell=floor(fract(dj)*128.0);
+			float h=fract(sin(dot(cell,vec2(12.9898,78.233))+dt*7.13)*43758.5453);
+			q=vec3(.18)+vec3(.62,.58,.50)*h;
+		}
+		if(astra_diag==7){
+			vec2 base=(vec2(mod(dt,4.0),floor(dt/4.0))*128.0+fract(du)*128.0)/512.0;
+			q=textureGrad(smooth_atlas,base,dFdx(du)*.25,dFdy(du)*.25).rgb;
+		}
+		if(astra_diag==9){
+			float sx=length(dFdx(du))*128.0, sy=length(dFdy(du))*128.0;
+			q=vec3(clamp(log2(max(sx,1e-4))/8.0+.5,0.0,1.0),clamp(log2(max(sy,1e-4))/8.0+.5,0.0,1.0),0.0);
+		}
+		ALBEDO=q;
+	}
 }

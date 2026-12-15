@@ -6,6 +6,19 @@ uniform bool near_detail = false;
 uniform int motion_paint = 0;
 uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 tint : source_color = vec4(1.0);
+// Grain motion (Astra): 0 = Native, 1 = Even. See painterly.gdshader.
+uniform int grain_motion = 0;
+vec2 even_offset(vec2 fc){
+	float a=fract(52.9829189*fract(dot(fc,vec2(.06711056,.00583715))));
+	float b=fract(52.9829189*fract(dot(fc.yx+vec2(5.0,11.0),vec2(.06711056,.00583715))));
+	return vec2(a,b)-.5;
+}
+float grain_gate(float texels_per_pixel){
+	return smoothstep(.75,1.5,texels_per_pixel);
+}
+vec2 jit(vec2 u,float k,vec4 o,vec2 s){
+	return u+o.xy*grain_gate(k*s.x)+o.zw*grain_gate(k*s.y);
+}
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 paint(float t, vec2 uv) {
@@ -105,10 +118,18 @@ void fragment(){
 		c=COLOR.rgb;
 	}
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
-	vec3 pigment=terrain_sample(t,uv,d);
+	vec4 jo=vec4(0.0);
+	vec2 js=vec2(0.0);
+	if(grain_motion==1){
+		vec2 ddx=dFdx(uv),ddy=dFdy(uv);
+		vec2 e=even_offset(FRAGCOORD.xy);
+		jo=vec4(ddx*e.x,ddy*e.y);
+		js=vec2(length(ddx),length(ddy))*64.0;
+	}
+	vec3 pigment=terrain_sample(t,jit(uv,1.0,jo,js),d);
 	float footprint=max(max((abs(dFdx(uv))+abs(dFdy(uv))).x,(abs(dFdx(uv))+abs(dFdy(uv))).y)*64.0,.001);
 	if(near_detail && kind!=8){
-		vec3 fine=terrain_sample(t,uv*3.5+vec2(.27,.41),d);
+		vec3 fine=terrain_sample(t,jit(uv,3.5,jo,js)*3.5+vec2(.27,.41),d);
 		pigment=mix(pigment,fine,.68*(1.0-smoothstep(8.0,26.0,d)));
 	}
 	if((motion_paint==1 || motion_paint==2) && d<58.0 && kind!=8){
@@ -116,7 +137,7 @@ void fragment(){
 		float low=target<8.0?3.5:(target<18.0?8.0:18.0);
 		float high=target<8.0?8.0:(target<18.0?18.0:36.0);
 		float blend=smoothstep(low,high,target);
-		vec3 fine=mix(terrain_sample(t,uv*low+vec2(.27,.41),d),terrain_sample(t,uv*high+vec2(.27,.41),d),blend);
+		vec3 fine=mix(terrain_sample(t,jit(uv,low,jo,js)*low+vec2(.27,.41),d),terrain_sample(t,jit(uv,high,jo,js)*high+vec2(.27,.41),d),blend);
 		vec3 mean=mix(calm_paint(t,uv*low+vec2(.27,.41),3.0),calm_paint(t,uv*high+vec2(.27,.41),3.0),blend);
 		vec3 base_mean=calm_paint(t,uv,3.0);
 		vec3 weights=vec3(.2126,.7152,.0722);
@@ -137,8 +158,9 @@ void fragment(){
 		pigment=mix(pigment,clamp(layered,vec3(0.0),vec3(1.0)),.92*(1.0-smoothstep(7.0,62.0,d)));
 	}
 	if(motion_paint==4){
-		vec2 u1=uv*5.7+vec2(.27,.41);
-		vec2 u2=vec2(uv.x*.86-uv.y*.51,uv.x*.51+uv.y*.86)*13.3+vec2(.61,.18);
+		vec2 u1=jit(uv,5.7,jo,js)*5.7+vec2(.27,.41);
+		vec2 uj=jit(uv,13.3,jo,js);
+		vec2 u2=vec2(uj.x*.86-uj.y*.51,uj.x*.51+uj.y*.86)*13.3+vec2(.61,.18);
 		pigment=mix(pigment,mix(paint(t,u1),paint(t,u2),.32),.72);
 	}
 	if(motion_paint==2 && d>26.0){

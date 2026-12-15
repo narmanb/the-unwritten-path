@@ -12,6 +12,21 @@ uniform sampler2D stone_tex : source_color, filter_nearest_mipmap, repeat_enable
 uniform sampler2D bark_tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D leaf_tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D paving_tex : source_color, filter_nearest_mipmap, repeat_enable;
+// Grain motion (Astra): 0 = Native, 1 = Even. Applied only to the explicit
+// level-0 art layers (Close Grain / Fixed Grain detail); Modern's base
+// textures keep their own mipmapped sampling.
+uniform int grain_motion = 0;
+vec2 even_offset(vec2 fc){
+	float a=fract(52.9829189*fract(dot(fc,vec2(.06711056,.00583715))));
+	float b=fract(52.9829189*fract(dot(fc.yx+vec2(5.0,11.0),vec2(.06711056,.00583715))));
+	return vec2(a,b)-.5;
+}
+float grain_gate(float texels_per_pixel){
+	return smoothstep(.75,1.5,texels_per_pixel);
+}
+vec2 jit(vec2 u,float k,vec4 o,vec2 s){
+	return u+o.xy*grain_gate(k*s.x)+o.zw*grain_gate(k*s.y);
+}
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 ink(int material_id,vec2 uv,float lod){
@@ -101,6 +116,14 @@ void fragment() {
 	}
 	vec2 fp=abs(dFdx(art_uv))+abs(dFdy(art_uv));
 	float footprint=max(max(fp.x,fp.y)*64.0,.001);
+	vec4 jo=vec4(0.0);
+	vec2 js=vec2(0.0);
+	if(grain_motion==1){
+		vec2 ddx=dFdx(art_uv),ddy=dFdy(art_uv);
+		vec2 e=even_offset(FRAGCOORD.xy);
+		jo=vec4(ddx*e.x,ddy*e.y);
+		js=vec2(length(ddx),length(ddy))*64.0;
+	}
 	if(near_detail && motion_paint!=3 && d<58.0){
 		float target=motion_paint>0?clamp(3.6/footprint,3.5,36.0):3.5;
 		float lo=target<8.0?3.5:(target<18.0?8.0:18.0);
@@ -108,7 +131,9 @@ void fragment() {
 		float a=smoothstep(lo,hi,target);
 		vec2 u1=art_uv*lo+vec2(.27,.41);
 		vec2 u2=art_uv*hi+vec2(.27,.41);
-		vec3 detail=mix(terrain_sample(art_tile,u1,d,ink(art_tile,u1,0.0)),terrain_sample(art_tile,u2,d,ink(art_tile,u2,0.0)),a);
+		vec2 v1=jit(art_uv,lo,jo,js)*lo+vec2(.27,.41);
+		vec2 v2=jit(art_uv,hi,jo,js)*hi+vec2(.27,.41);
+		vec3 detail=mix(terrain_sample(art_tile,v1,d,ink(art_tile,v1,0.0)),terrain_sample(art_tile,v2,d,ink(art_tile,v2,0.0)),a);
 		vec3 mean=mix(ink(art_tile,u1,3.0),ink(art_tile,u2,3.0),a);
 		vec3 factor=clamp(detail/max(mean,vec3(.08)),vec3(.60),vec3(1.45));
 		float weight=motion_paint>0?.83*(1.0-smoothstep(9.0,58.0,d)):.68*(1.0-smoothstep(8.0,26.0,d));
@@ -136,7 +161,10 @@ void fragment() {
 	if(motion_paint==4){
 		vec2 u1=art_uv*5.7+vec2(.27,.41);
 		vec2 u2=vec2(art_uv.x*.86-art_uv.y*.51,art_uv.x*.51+art_uv.y*.86)*13.3+vec2(.61,.18);
-		vec3 fine=mix(ink(art_tile,u1,0.0),ink(art_tile,u2,0.0),.32);
+		vec2 j1=jit(art_uv,5.7,jo,js)*5.7+vec2(.27,.41);
+		vec2 uj=jit(art_uv,13.3,jo,js);
+		vec2 j2=vec2(uj.x*.86-uj.y*.51,uj.x*.51+uj.y*.86)*13.3+vec2(.61,.18);
+		vec3 fine=mix(ink(art_tile,j1,0.0),ink(art_tile,j2,0.0),.32);
 		vec3 mean=mix(ink(art_tile,u1,4.0),ink(art_tile,u2,4.0),.32);
 		vec3 factor=clamp(fine/max(mean,vec3(.08)),vec3(.55),vec3(1.50));
 		col*=mix(vec3(1.0),factor,.82);

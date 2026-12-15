@@ -1,0 +1,116 @@
+name: Android experiment - Astra v0.16 band investigation
+on:
+  push:
+    branches:
+      - 'experimental/astra-v016-band-investigation'
+permissions:
+  contents: write
+concurrency:
+  group: android-experiment-astra-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experimental/astra-v016-band-investigation'
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      APK: build/the-unwritten-path-astra-v016.apk
+      EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.astra
+      EXPECTED_VERSION_CODE: '16'
+      EXPECTED_VERSION_NAME: '0.16.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Godot
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot" "$HOME/.android" build
+          if [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
+            cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+          fi
+          if [ "$HOME" != /root ]; then
+            cp /root/.config/godot/editor_settings-4.3.tres "$HOME/.config/godot/" || true
+          fi
+      - name: Restore Astra signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: unwritten-path-astra-signing-v1
+      - name: Compose original woodland score
+        shell: bash
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends python3
+          fi
+          python3 tools/compose.py
+          test -s music/woodland.wav
+      - name: Import and test startup
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'Parse Error|Failed to load script|Shader compilation failed' /tmp/import.log; then exit 1; fi
+          godot --headless --path . --quit-after 120 2>&1 | tee /tmp/startup.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed' /tmp/startup.log; then exit 1; fi
+      - name: Validate Astra mode wiring
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --path . --script res://tools/test_astra.gd 2>&1 | tee /tmp/astra.log
+          grep -q 'Astra checks PASSED' /tmp/astra.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|FAIL:' /tmp/astra.log; then exit 1; fi
+      - name: Export APK
+        shell: bash
+        run: |
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          godot --headless --path . --export-debug Android "$APK"
+          test -s "$APK"
+      - name: Verify experimental APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$APK"
+          aapt_bin="$(command -v aapt || true)"
+          if [ -z "$aapt_bin" ]; then
+            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+            aapt_bin="$(find "$sdk/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -n "$aapt_bin" ]; then
+            badging="$("$aapt_bin" dump badging "$APK")"
+            package="$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+            code="$(printf '%s\n' "$badging" | sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p")"
+            name="$(printf '%s\n' "$badging" | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")"
+          elif command -v apkanalyzer >/dev/null 2>&1; then
+            package="$(apkanalyzer manifest application-id "$APK" | tr -d '\r')"
+            code="$(apkanalyzer manifest version-code "$APK" | tr -d '\r')"
+            name="$(apkanalyzer manifest version-name "$APK" | tr -d '\r')"
+          else
+            echo "::error::Neither aapt nor apkanalyzer is available; cannot verify the APK, so it is not published."
+            exit 1
+          fi
+          echo "APK package: $package  versionCode: $code  versionName: $name"
+          test "$package" = "$EXPECTED_PACKAGE"
+          test "$code" = "$EXPECTED_VERSION_CODE"
+          test "$name" = "$EXPECTED_VERSION_NAME"
+          ls -lh "$APK"
+      - name: Publish experimental APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: experiment-v016-astra-${{ github.run_id }}
+          target_commitish: ${{ github.sha }}
+          name: Experimental v0.16 - Astra band investigation
+          body: |
+            Separately installable experiment ("Unwritten Path - Astra Test", com.narmanb.unwrittenpath.exp.astra, 0.16.0).
+            Default look unchanged (Painted / Close Grain / 180p / Ground Original / Motion Native).
+            New Motion button: Native / Even. See docs/astra-v016/ASTRA_REPORT.md on the experimental branch for the test sequence.
+            Not a production build; main is unchanged.
+          prerelease: true
+          make_latest: false
+          files: build/the-unwritten-path-astra-v016.apk
+          fail_on_unmatched_files: true

@@ -567,6 +567,11 @@ func set_motion_paint(mode: int) -> void:
 	for mat_ref in _active_solid_materials():
 		mat_ref.set_shader_parameter("motion_paint", mode)
 
+# Astra grain motion: 0 Native, 1 Even (fixed per-pixel sample offsets).
+func set_grain_motion(mode: int) -> void:
+	for mat_ref in _active_solid_materials():
+		mat_ref.set_shader_parameter("grain_motion", mode)
+
 # Independent terrain sampling, so Art: Off is a valid diagnostic.
 func set_ground_sampling(mode: int) -> void:
 	for mat_ref in _active_solid_materials():

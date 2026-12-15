@@ -23,12 +23,15 @@ var effect_button: Button
 var effect_view: SubViewport
 var effect_screen: TextureRect
 var effect_material: ShaderMaterial
-var effect_mode := 10
-var recon_mode := 2
+var effect_mode := 6
+var recon_mode := 5
+var strength_index := 2
+var strength_button: Button
+const RECON_STRENGTHS = [0.0,0.25,0.5,0.75,1.0]
 var render_button: Button
 var output_size := Vector2i(320,180)
 var recon_scale := 1
-const RECON_NAMES = ["Native", "2x Average", "2x Grain", "4x Average", "4x Grain"]
+const RECON_NAMES = ["Native", "2x Average", "2x Grain", "4x Average", "4x Grain", "2x Paint", "4x Paint"]
 const RECON_SHADER = preload("res://pixel_reconstruct.gdshader")
 const VISIBLE_EFFECT_IDS = [0,5,6,10]
 const VISIBLE_GROUND_IDS = [0,3,4]
@@ -144,6 +147,11 @@ func _build_hud() -> void:
 	hud.add_child(render_button)
 	render_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	render_button.pressed.connect(_cycle_reconstruction)
+	strength_button = Button.new()
+	strength_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(strength_button)
+	strength_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	strength_button.pressed.connect(_cycle_strength)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -213,6 +221,11 @@ func _resize() -> void:
 	render_button.offset_top = margin_y + maxf(86.0, sz.y * .14)
 	render_button.offset_bottom = render_button.offset_top + bh
 	render_button.add_theme_font_size_override("font_size", roundi(bh * .30))
+	strength_button.offset_left = render_button.offset_left
+	strength_button.offset_right = render_button.offset_right
+	strength_button.offset_top = render_button.offset_bottom + 8
+	strength_button.offset_bottom = strength_button.offset_top + bh
+	strength_button.add_theme_font_size_override("font_size", roundi(bh * .30))
 
 func _cycle_quality() -> void:
 	quality_index = (quality_index + 1) % heights.size()
@@ -240,6 +253,9 @@ func _input(event: InputEvent) -> void:
 		elif render_button.get_global_rect().has_point(event.position):
 			_cycle_reconstruction()
 			get_viewport().set_input_as_handled()
+		elif strength_button.visible and strength_button.get_global_rect().has_point(event.position):
+			_cycle_strength()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
@@ -251,6 +267,8 @@ func _input(event: InputEvent) -> void:
 			_cycle_sampling()
 		elif event.button_index == JOY_BUTTON_B:
 			_cycle_reconstruction()
+		elif event.button_index == JOY_BUTTON_BACK and recon_mode >= 5 and sampling_mode != 4:
+			_cycle_strength()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -269,6 +287,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_sampling()
 		if event.keycode == KEY_F6:
 			_cycle_reconstruction()
+		if event.keycode == KEY_F7 and recon_mode >= 5 and sampling_mode != 4:
+			_cycle_strength()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -377,6 +397,7 @@ func _apply_style() -> void:
 	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
+	world.set_output_footprint_scale(float(recon_scale))
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -406,6 +427,11 @@ func _setup_art_effect() -> void:
 	effect_material.set_shader_parameter("vertical_fov", deg_to_rad(camera.fov))
 	effect_screen.material = effect_material
 
+func _requested_scale() -> int:
+	if recon_mode == 0:
+		return 1
+	return 2 if recon_mode in [1,2,5] else 4
+
 # Keep a fixed final pixel grid; only the 3D source changes resolution.
 func _resize_render_targets() -> void:
 	var sz := get_viewport().get_visible_rect().size
@@ -413,12 +439,13 @@ func _resize_render_targets() -> void:
 	output_size = Vector2i(maxi(1,roundi(h*sz.x/maxf(1.0,sz.y))),h)
 	recon_scale = 1
 	if sampling_mode != 4 and recon_mode != 0:
-		recon_scale = 2 if recon_mode <= 2 else 4
+		recon_scale = _requested_scale()
 		# Bound workload and texture dimensions, keeping exact integer blocks.
 		while recon_scale > 1 and (output_size.y*recon_scale > 1080 or output_size.x*recon_scale > 4096):
 			recon_scale = int(recon_scale/2)
 	view.size = output_size*recon_scale
 	effect_view.size = output_size
+	world.set_output_footprint_scale(float(recon_scale))
 	if effect_material.shader == RECON_SHADER:
 		effect_material.set_shader_parameter("output_size",Vector2(output_size))
 		effect_material.set_shader_parameter("source_size",Vector2(view.size))
@@ -427,9 +454,10 @@ func _resize_render_targets() -> void:
 		var suffix := ""
 		if sampling_mode == 4:
 			suffix = " (flat)"
-		elif recon_mode != 0 and recon_scale != (2 if recon_mode <= 2 else 4):
+		elif recon_mode != 0 and recon_scale != _requested_scale():
 			suffix = " (%dx)" % recon_scale
 		render_button.text = "Render: %s%s" % [RECON_NAMES[recon_mode],suffix]
+	_update_strength_button()
 
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
@@ -443,6 +471,8 @@ func _apply_effect() -> void:
 	effect_material.set_shader_parameter("world_image",view.get_texture())
 	if reconstruct:
 		effect_material.set_shader_parameter("retain_grain",recon_mode == 2 or recon_mode == 4)
+		effect_material.set_shader_parameter("selective_paint",recon_mode >= 5)
+		effect_material.set_shader_parameter("reconstruction_strength",RECON_STRENGTHS[strength_index])
 	else:
 		effect_material.set_shader_parameter("preset",effect_mode)
 		effect_material.set_shader_parameter("camera_pitch",pitch)
@@ -460,6 +490,17 @@ func _cycle_effect() -> void:
 func _cycle_reconstruction() -> void:
 	recon_mode = (recon_mode+1)%RECON_NAMES.size()
 	_apply_effect()
+
+func _update_strength_button() -> void:
+	if is_instance_valid(strength_button):
+		strength_button.visible = recon_mode >= 5 and sampling_mode != 4 and recon_scale > 1
+		strength_button.text = "Blend: %d%%" % roundi(float(RECON_STRENGTHS[strength_index])*100.0)
+
+func _cycle_strength() -> void:
+	strength_index = (strength_index+1)%RECON_STRENGTHS.size()
+	if effect_material.shader == RECON_SHADER:
+		effect_material.set_shader_parameter("reconstruction_strength",RECON_STRENGTHS[strength_index])
+	_update_strength_button()
 
 func _apply_sampling() -> void:
 	world.set_scene_flat(false)

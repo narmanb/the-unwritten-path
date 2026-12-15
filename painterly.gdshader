@@ -84,8 +84,11 @@ void fragment(){
 		float moss=(1.0-smoothstep(14.5,16.8,p.y))*smoothstep(.39,.58,wash);
 		c=mix(c,pigment(0.0,plane/5.5)*tone,moss*.6);
 	}
-	float fog=clamp(1.0-exp(-d*(kind==8?.0068:.0090)),0.0,.94);
-	vec3 haze=mix(vec3(.37,.43,.50),vec3(.55,.58,.61),clamp((p.y+2.0)/50.0,0.0,1.0));
-	haze=mix(haze,vec3(.48,.51,.62),smoothstep(30.0,220.0,d)*.73);
+	// Preserve midground greens and rock contrast; avoid a nearly opaque pale veil.
+	float far_mix=smoothstep(18.0,85.0,d);
+	float density=mix(kind==8?.0068:.0090,kind==8?.0047:.0056,far_mix);
+	float fog=clamp(1.0-exp(-d*density),0.0,.79);
+	vec3 haze=mix(vec3(.32,.39,.46),vec3(.44,.48,.56),clamp((p.y+2.0)/50.0,0.0,1.0));
+	haze=mix(haze,vec3(.36,.41,.53),smoothstep(30.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
 }

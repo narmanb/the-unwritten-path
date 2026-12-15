@@ -447,6 +447,7 @@ func set_style(mode: int) -> void:
 		mat_ref.set_shader_parameter("kind", int(key))
 		if painted:
 			mat_ref.set_shader_parameter("canopy", canopy_tex)
+			mat_ref.set_shader_parameter("smooth_atlas", painted_atlas)
 	classic_water.shader = PAINTER_WATER if painted else CLASSIC_WATER
 	classic_water.set_shader_parameter("atlas", painted_atlas if painted else atlas)
 	for entry in swaps:
@@ -550,3 +551,10 @@ func set_near_detail(enabled: bool) -> void:
 	for key in classic_materials:
 		var mat_ref := classic_materials[key] as ShaderMaterial
 		mat_ref.set_shader_parameter("near_detail", enabled)
+
+func set_motion_paint(mode: int) -> void:
+	if style_mode != 0:
+		return
+	for key in classic_materials:
+		var mat_ref := classic_materials[key] as ShaderMaterial
+		mat_ref.set_shader_parameter("motion_paint", mode)

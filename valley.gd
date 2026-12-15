@@ -561,3 +561,8 @@ func set_near_detail(enabled: bool) -> void:
 func set_motion_paint(mode: int) -> void:
 	for mat_ref in _active_solid_materials():
 		mat_ref.set_shader_parameter("motion_paint", mode)
+
+# Independent terrain sampling, so Art: Off is a valid diagnostic.
+func set_ground_sampling(mode: int) -> void:
+	for mat_ref in _active_solid_materials():
+		mat_ref.set_shader_parameter("ground_sampling", mode)

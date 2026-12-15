@@ -15,15 +15,15 @@ var touch_start := Vector2.ZERO
 var touch_move := Vector2.ZERO
 var yaw := 0.0
 var pitch := -0.08
-var quality_index := 4
+var quality_index := 1
 var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
 var music_button: Button
 var style_button: Button
 var effect_button: Button
 var effect_quad: MeshInstance3D
 var effect_material: ShaderMaterial
-var effect_mode := 4
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint"]
+var effect_mode := 6
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check"]
 const ART_EFFECT = preload("res://art_reconstruct.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
@@ -90,7 +90,7 @@ func _build_hud() -> void:
 	status.add_theme_constant_override("shadow_offset_y", 2)
 	hud.add_child(status)
 	quality = Button.new()
-	quality.text = "Quality: 360p"
+	quality.text = "Quality: %dp" % heights[quality_index]
 	quality.custom_minimum_size = Vector2(210, 64)
 	quality.add_theme_font_size_override("font_size", 23)
 	quality.focus_mode = Control.FOCUS_NONE
@@ -325,7 +325,8 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_style(style_mode)
-	world.set_near_detail(effect_mode == 5)
+	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
+	world.set_motion_paint(1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -351,10 +352,11 @@ func _setup_art_effect() -> void:
 	effect_quad.position.z = -1.0
 
 func _apply_effect() -> void:
-	world.set_near_detail(effect_mode == 5)
+	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
+	world.set_motion_paint(1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))
 	effect_quad.visible = effect_mode != 0
 	if effect_mode != 0:
-		effect_material.set_shader_parameter("preset", effect_mode)
+		effect_material.set_shader_parameter("preset", 5 if effect_mode == 6 or effect_mode == 7 else effect_mode)
 	effect_button.text = "Art: %s" % EFFECT_NAMES[effect_mode]
 
 func _cycle_effect() -> void:

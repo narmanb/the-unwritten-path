@@ -136,6 +136,11 @@ void fragment(){
 		vec3 layered=mean+(pigment-mean)*.38+grain*1.45;
 		pigment=mix(pigment,clamp(layered,vec3(0.0),vec3(1.0)),.92*(1.0-smoothstep(7.0,62.0,d)));
 	}
+	if(motion_paint==4){
+		vec2 u1=uv*5.7+vec2(.27,.41);
+		vec2 u2=vec2(uv.x*.86-uv.y*.51,uv.x*.51+uv.y*.86)*13.3+vec2(.61,.18);
+		pigment=mix(pigment,mix(paint(t,u1),paint(t,u2),.32),.72);
+	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,3.0);
 		pigment=mix(pigment,calm_paint(t,uv,lod),.90*smoothstep(26.0,48.0,d));

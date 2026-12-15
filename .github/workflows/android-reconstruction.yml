@@ -1,4 +1,4 @@
-name: Android experiment - Pixel Reconstruction v0.14
+name: Android experiment - Pixel Reconstruction v0.15
 on:
   push:
     branches:
@@ -64,13 +64,13 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
-          godot --headless --path . --export-debug Android build/the-unwritten-path-reconstruction-v014.apk
-          test -s build/the-unwritten-path-reconstruction-v014.apk
+          godot --headless --path . --export-debug Android build/the-unwritten-path-reconstruction-v015.apk
+          test -s build/the-unwritten-path-reconstruction-v015.apk
       - name: Verify experimental APK
         shell: bash
         run: |
           set -euo pipefail
-          apk=build/the-unwritten-path-reconstruction-v014.apk
+          apk=build/the-unwritten-path-reconstruction-v015.apk
           test -s "$apk"
           expected=com.narmanb.unwrittenpath.exp.reconstruction
           if command -v apkanalyzer >/dev/null 2>&1; then
@@ -90,10 +90,10 @@ jobs:
       - name: Publish experimental APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: experiment-v014-reconstruction-${{ github.run_id }}
+          tag_name: experiment-v015-reconstruction-${{ github.run_id }}
           target_commitish: ${{ github.sha }}
-          name: Experimental v0.14 - Pixel Reconstruction
+          name: Experimental v0.15 - Pixel Reconstruction
           prerelease: true
           make_latest: false
-          files: build/the-unwritten-path-reconstruction-v014.apk
+          files: build/the-unwritten-path-reconstruction-v015.apk
           fail_on_unmatched_files: true

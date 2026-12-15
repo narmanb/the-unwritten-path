@@ -101,6 +101,8 @@ static func make_atlas() -> ImageTexture:
 					if x%16>1:
 						tile.set_pixel(x,y+1,pal[4])
 		atlas.blit_rect(tile,Rect2i(0,0,128,128),Vector2i((id%4)*128,(id>>2)*128))
+	# Mip levels are optional: older modes explicitly sample level zero.
+	atlas.generate_mipmaps()
 	return ImageTexture.create_from_image(atlas)
 
 # Opaque irregular lobes: branches are painted sculptural masses rather than

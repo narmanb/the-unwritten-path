@@ -542,3 +542,11 @@ func update_painted_lod(eye: Vector3) -> void:
 		var selected: Mesh = rich if eye.distance_squared_to(center) < threshold*threshold else simple
 		if mi.multimesh.mesh != selected:
 			mi.multimesh.mesh = selected
+
+# Experimental close-range pigment detail, independent of the world style.
+func set_near_detail(enabled: bool) -> void:
+	if style_mode != 0:
+		return
+	for key in classic_materials:
+		var mat_ref := classic_materials[key] as ShaderMaterial
+		mat_ref.set_shader_parameter("near_detail", enabled)

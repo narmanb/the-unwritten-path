@@ -22,8 +22,8 @@ var style_button: Button
 var effect_button: Button
 var effect_quad: MeshInstance3D
 var effect_material: ShaderMaterial
-var effect_mode := 1
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy"]
+var effect_mode := 3
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork"]
 const ART_EFFECT = preload("res://art_reconstruct.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]

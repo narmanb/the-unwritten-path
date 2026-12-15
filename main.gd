@@ -23,7 +23,15 @@ var effect_button: Button
 var effect_view: SubViewport
 var effect_screen: TextureRect
 var effect_material: ShaderMaterial
-var effect_mode := 6
+var effect_mode := 10
+var recon_mode := 2
+var render_button: Button
+var output_size := Vector2i(320,180)
+var recon_scale := 1
+const RECON_NAMES = ["Native", "2x Average", "2x Grain", "4x Average", "4x Grain"]
+const RECON_SHADER = preload("res://pixel_reconstruct.gdshader")
+const VISIBLE_EFFECT_IDS = [0,5,6,10]
+const VISIBLE_GROUND_IDS = [0,3,4]
 var sampling_mode := 0
 var sampling_button: Button
 const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test", "Scene flat"]
@@ -131,6 +139,11 @@ func _build_hud() -> void:
 	hud.add_child(sampling_button)
 	sampling_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	sampling_button.pressed.connect(_cycle_sampling)
+	render_button = Button.new()
+	render_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(render_button)
+	render_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	render_button.pressed.connect(_cycle_reconstruction)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -157,10 +170,7 @@ func _build_hud() -> void:
 
 func _resize() -> void:
 	var sz := get_viewport().get_visible_rect().size
-	var h: int = heights[quality_index]
-	view.size = Vector2i(maxi(1, roundi(h * sz.x / maxf(1.0, sz.y))), h)
-	if is_instance_valid(effect_view):
-		effect_view.size = view.size
+	_resize_render_targets()
 	# Use the system safe area as well as a generous rounded-corner margin.
 	var margin_x := maxf(32.0, sz.x * 0.025)
 	var margin_y := maxf(20.0, sz.y * 0.03)
@@ -198,6 +208,11 @@ func _resize() -> void:
 	sampling_button.offset_bottom = sampling_button.offset_top + bh
 	sampling_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
+	render_button.offset_left = status.position.x
+	render_button.offset_right = render_button.offset_left + maxf(250.0, bw * 1.15)
+	render_button.offset_top = margin_y + maxf(86.0, sz.y * .14)
+	render_button.offset_bottom = render_button.offset_top + bh
+	render_button.add_theme_font_size_override("font_size", roundi(bh * .30))
 
 func _cycle_quality() -> void:
 	quality_index = (quality_index + 1) % heights.size()
@@ -222,6 +237,9 @@ func _input(event: InputEvent) -> void:
 		elif sampling_button.get_global_rect().has_point(event.position):
 			_cycle_sampling()
 			get_viewport().set_input_as_handled()
+		elif render_button.get_global_rect().has_point(event.position):
+			_cycle_reconstruction()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
@@ -231,6 +249,8 @@ func _input(event: InputEvent) -> void:
 			_cycle_effect()
 		elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			_cycle_sampling()
+		elif event.button_index == JOY_BUTTON_B:
+			_cycle_reconstruction()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -247,6 +267,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_effect()
 		if event.keycode == KEY_F5:
 			_cycle_sampling()
+		if event.keycode == KEY_F6:
+			_cycle_reconstruction()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -300,7 +322,7 @@ func _physics_process(delta: float) -> void:
 	pitch = clampf(pitch, -1.42, 1.42)
 	player.rotation.y = yaw
 	camera.rotation.x = pitch
-	if effect_view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+	if effect_view.render_target_update_mode != SubViewport.UPDATE_DISABLED and effect_material.shader == ART_EFFECT:
 		effect_material.set_shader_parameter("camera_pitch", pitch)
 	motion = motion.limit_length()
 	var dir := player.transform.basis * Vector3(motion.x, 0, motion.y)
@@ -326,6 +348,7 @@ func _physics_process(delta: float) -> void:
 		fps_timer = 0
 		world.update_painted_lod(player.global_position)
 		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode])).to_upper(), player.position.x, player.position.z]
+		status.text += "\n3D %dp -> output %dp" % [view.size.y, output_size.y]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()
@@ -383,18 +406,59 @@ func _setup_art_effect() -> void:
 	effect_material.set_shader_parameter("vertical_fov", deg_to_rad(camera.fov))
 	effect_screen.material = effect_material
 
+# Keep a fixed final pixel grid; only the 3D source changes resolution.
+func _resize_render_targets() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var h: int = heights[quality_index]
+	output_size = Vector2i(maxi(1,roundi(h*sz.x/maxf(1.0,sz.y))),h)
+	recon_scale = 1
+	if sampling_mode != 4 and recon_mode != 0:
+		recon_scale = 2 if recon_mode <= 2 else 4
+		# Bound workload and texture dimensions, keeping exact integer blocks.
+		while recon_scale > 1 and (output_size.y*recon_scale > 1080 or output_size.x*recon_scale > 4096):
+			recon_scale = int(recon_scale/2)
+	view.size = output_size*recon_scale
+	effect_view.size = output_size
+	if effect_material.shader == RECON_SHADER:
+		effect_material.set_shader_parameter("output_size",Vector2(output_size))
+		effect_material.set_shader_parameter("source_size",Vector2(view.size))
+		effect_material.set_shader_parameter("sample_scale",recon_scale)
+	if is_instance_valid(render_button):
+		var suffix := ""
+		if sampling_mode == 4:
+			suffix = " (flat)"
+		elif recon_mode != 0 and recon_scale != (2 if recon_mode <= 2 else 4):
+			suffix = " (%dx)" % recon_scale
+		render_button.text = "Render: %s%s" % [RECON_NAMES[recon_mode],suffix]
+
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
-	var canvas_enabled := sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8)
-	effect_material.set_shader_parameter("preset", effect_mode)
-	effect_material.set_shader_parameter("camera_pitch", pitch)
+	var reconstruct := recon_mode != 0 and sampling_mode != 4
+	var legacy_canvas := not reconstruct and sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8)
+	var canvas_enabled := reconstruct or legacy_canvas
+	var next_shader: Shader = RECON_SHADER if reconstruct else ART_EFFECT
+	if effect_material.shader != next_shader:
+		effect_material.shader = next_shader
+	effect_material.set_shader_parameter("world_image",view.get_texture())
+	if reconstruct:
+		effect_material.set_shader_parameter("retain_grain",recon_mode == 2 or recon_mode == 4)
+	else:
+		effect_material.set_shader_parameter("preset",effect_mode)
+		effect_material.set_shader_parameter("camera_pitch",pitch)
+		effect_material.set_shader_parameter("vertical_fov",deg_to_rad(camera.fov))
+	_resize_render_targets()
 	effect_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if canvas_enabled else SubViewport.UPDATE_DISABLED
 	screen.texture = effect_view.get_texture() if canvas_enabled else view.get_texture()
 	effect_button.text = "Art: bypassed" if sampling_mode == 4 else "Art: %s" % EFFECT_NAMES[effect_mode]
 
 func _cycle_effect() -> void:
-	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
+	var i := VISIBLE_EFFECT_IDS.find(effect_mode)
+	effect_mode = VISIBLE_EFFECT_IDS[(i+1)%VISIBLE_EFFECT_IDS.size()]
+	_apply_effect()
+
+func _cycle_reconstruction() -> void:
+	recon_mode = (recon_mode+1)%RECON_NAMES.size()
 	_apply_effect()
 
 func _apply_sampling() -> void:
@@ -404,6 +468,7 @@ func _apply_sampling() -> void:
 	sampling_button.text = "Ground: %s" % SAMPLING_NAMES[sampling_mode]
 
 func _cycle_sampling() -> void:
-	sampling_mode = (sampling_mode + 1) % SAMPLING_NAMES.size()
+	var i := VISIBLE_GROUND_IDS.find(sampling_mode)
+	sampling_mode = VISIBLE_GROUND_IDS[(i+1)%VISIBLE_GROUND_IDS.size()]
 	_apply_sampling()
 	_apply_effect()

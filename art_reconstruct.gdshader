@@ -29,8 +29,8 @@ vec4 region(vec3 c, vec3 a, vec3 b, vec3 k, float wa, float wb, float wk) {
 }
 // Reconstruct one fixed virtual pixel cell with four subpixel samples.
  // The depth gate excludes samples across an occlusion edge.
-vec3 cell_paint(vec2 uv, float rows, vec3 center, float z) {
-	vec2 grid = vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0) * min(rows,VIEWPORT_SIZE.y);
+vec3 cell_paint(vec2 uv, float rows, vec3 center, float z, vec2 viewport_size) {
+	vec2 grid = vec2(viewport_size.x / viewport_size.y, 1.0) * min(rows,viewport_size.y);
 	vec2 p = (floor(uv*grid)+0.5)/grid;
 	vec2 quarter = 0.25/grid;
 	vec2 a_uv = p+vec2(-quarter.x,-quarter.y);
@@ -140,15 +140,15 @@ void fragment() {
 	if (preset >= 4 && distance_m < 30.0) {
 		vec3 coarse = painted;
 		if (distance_m < 10.0) {
-			vec3 p72 = cell_paint(uv,72.0,center,z);
-			vec3 p96 = cell_paint(uv,96.0,center,z);
+			vec3 p72 = cell_paint(uv,72.0,center,z,VIEWPORT_SIZE);
+			vec3 p96 = cell_paint(uv,96.0,center,z,VIEWPORT_SIZE);
 			coarse = mix(p72,p96,smoothstep(3.0,10.0,distance_m));
 		} else if (distance_m < 19.0) {
-			vec3 p96 = cell_paint(uv,96.0,center,z);
-			vec3 p120 = cell_paint(uv,120.0,center,z);
+			vec3 p96 = cell_paint(uv,96.0,center,z,VIEWPORT_SIZE);
+			vec3 p120 = cell_paint(uv,120.0,center,z,VIEWPORT_SIZE);
 			coarse = mix(p96,p120,smoothstep(10.0,19.0,distance_m));
 		} else {
-			coarse = cell_paint(uv,120.0,center,z);
+			coarse = cell_paint(uv,120.0,center,z,VIEWPORT_SIZE);
 		}
 		// Preserve a little of the base image, rather than hard posterization.
 		float blend = 0.88*(1.0-smoothstep(19.0,30.0,distance_m));

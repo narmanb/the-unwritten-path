@@ -20,7 +20,8 @@ void fragment(){
 	float lake=length(wp.xz+vec2(27.0,41.0));
 	float shallows=max(smoothstep(3.5,5.5,bank)*(1.0-smoothstep(5.7,7.8,bank)),smoothstep(16.0,20.0,lake)*(1.0-smoothstep(21.0,24.0,lake)));
 	c=mix(c,vec3(.46,.57,.51),shallows*.34);
-	float fog=clamp(1.0-exp(-d*.009),0.0,.94);
-	vec3 haze=mix(vec3(.37,.43,.50),vec3(.48,.51,.62),smoothstep(30.0,220.0,d)*.73);
+	float density=mix(.009,.0056,smoothstep(18.0,85.0,d));
+	float fog=clamp(1.0-exp(-d*density),0.0,.79);
+	vec3 haze=mix(vec3(.32,.39,.46),vec3(.36,.41,.53),smoothstep(30.0,220.0,d)*.68);
 	ALBEDO=mix(c,haze,fog);
 }

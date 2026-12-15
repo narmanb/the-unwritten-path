@@ -1,0 +1,95 @@
+name: Android experiment - Gemini v0.14
+on:
+  push:
+    branches:
+      - 'experimental/v014-irregular-grain-gemini'
+permissions:
+  contents: write
+concurrency:
+  group: android-experiment-gemini-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experimental/v014-irregular-grain-gemini'
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Godot
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot" "$HOME/.android" build
+          if [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
+            cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+          fi
+          if [ "$HOME" != /root ]; then
+            cp /root/.config/godot/editor_settings-4.3.tres "$HOME/.config/godot/" || true
+          fi
+      - name: Restore development signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-gemini-v1
+      - name: Compose original woodland score
+        shell: bash
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends python3
+          fi
+          python3 tools/compose.py
+          test -s music/woodland.wav
+      - name: Import and test startup
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'Parse Error|Failed to load script|Shader compilation failed' /tmp/import.log; then exit 1; fi
+          godot --headless --path . --quit-after 120 2>&1 | tee /tmp/startup.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed' /tmp/startup.log; then exit 1; fi
+      - name: Export APK
+        shell: bash
+        run: |
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          godot --headless --path . --export-debug Android build/the-unwritten-path-gemini-v014.apk
+          test -s build/the-unwritten-path-gemini-v014.apk
+      - name: Verify APK package ID and size
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=build/the-unwritten-path-gemini-v014.apk
+          test -s "$apk"
+          expected=com.narmanb.unwrittenpath.exp.gemini
+          if command -v apkanalyzer >/dev/null 2>&1; then
+            actual="$(apkanalyzer manifest application-id "$apk" | tr -d '\r')"
+          else
+            aapt_bin="$(command -v aapt || true)"
+            if [ -z "$aapt_bin" ]; then
+              sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+              aapt_bin="$(find "$sdk/build-tools" -type f -name aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+            fi
+            if [ -z "$aapt_bin" ]; then
+              echo "Cannot verify APK manifest: no apkanalyzer or aapt found"
+              exit 1
+            fi
+            actual="$("$aapt_bin" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          fi
+          echo "APK package ID: $actual"
+          test "$actual" = "$expected"
+          ls -lh "$apk"
+      - name: Publish experimental APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: experiment-v014-gemini-${{ github.run_id }}
+          target_commitish: ${{ github.sha }}
+          name: Experimental v0.14 - Gemini
+          prerelease: true
+          make_latest: false
+          files: build/the-unwritten-path-gemini-v014.apk
+          fail_on_unmatched_files: true

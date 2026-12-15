@@ -154,6 +154,16 @@ void fragment() {
 		float blend = 0.88*(1.0-smoothstep(19.0,30.0,distance_m));
 		painted = mix(painted,coarse,blend);
 	}
+	// Obvious diagnostic: if this is not visible, the 3D post-pass is not
+	// reaching the displayed viewport. The colored world shows depth bands.
+	if (preset == 8) {
+		vec3 depth_color = mix(vec3(1.0,0.08,0.65),vec3(0.04,0.9,1.0),smoothstep(4.0,35.0,distance_m));
+		painted = mix(center,depth_color,0.78);
+		if (uv.y<0.08) {
+			float check=mod(floor(uv.x*24.0)+floor(uv.y*40.0),2.0);
+			painted=vec3(check);
+		}
+	}
 	ALBEDO = clamp(painted,vec3(0.0),vec3(1.0));
 	ALPHA = 1.0;
 }

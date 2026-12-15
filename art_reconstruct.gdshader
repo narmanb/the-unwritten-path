@@ -11,13 +11,13 @@ void vertex() {
 float luminance(vec3 c) {
 	return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
-float depth_weight(float center, float neighbor) {
+float depth_weight(float center, float neighbor, float tolerance) {
 	float relative = abs(center-neighbor)/max(max(center,neighbor)+0.000257,0.00001);
-	return 1.0-smoothstep(0.085,0.31,relative);
+	return 1.0-smoothstep(0.085*tolerance,0.31*tolerance,relative);
 }
-float sample_weight(vec3 c, vec3 center, float z, float nz, float limit) {
+float sample_weight(vec3 c, vec3 center, float z, float nz, float limit, float tolerance) {
 	vec3 delta = c-center;
-	return depth_weight(z,nz)/(1.0+dot(delta,delta)*limit);
+	return depth_weight(z,nz,tolerance)/(1.0+dot(delta,delta)*limit);
 }
 vec4 region(vec3 c, vec3 a, vec3 b, vec3 k, float wa, float wb, float wk) {
 	float total = 1.0+wa+wb+wk;
@@ -36,13 +36,22 @@ void fragment() {
 	vec4 view_pos = INV_PROJECTION_MATRIX*vec4(uv*2.0-1.0,z*2.0-1.0,1.0);
 	float distance_m = abs(view_pos.z/max(abs(view_pos.w),0.000001));
 	float foreground = 1.0-smoothstep(6.0,55.0,distance_m);
-	bool strong = preset == 2;
+	bool strong = preset >= 2;
+	bool brush = preset == 3;
+	// Keep the old presets for comparison. Brushwork uses a much larger
+	// footprint at walking distance, without smearing the far skyline.
+	float near_paint = 1.0-smoothstep(3.0,34.0,distance_m);
 	float radius = (strong?3.0:1.95)*mix(0.84,1.44,foreground);
+	if (brush) {
+		radius = mix(2.65,6.4,near_paint);
+	}
 	vec2 step_uv = max(texel*0.95,vec2(VIEWPORT_SIZE.y/VIEWPORT_SIZE.x,1.0)*(radius/240.0));
 	// Small fixed brush groupings, no hard grid or time-dependent noise.
-	vec2 grid = vec2(VIEWPORT_SIZE.x/VIEWPORT_SIZE.y,1.0)*(strong?280.0:380.0);
+	float grid_height = brush?mix(300.0,132.0,near_paint):(strong?280.0:380.0);
+	vec2 grid = vec2(VIEWPORT_SIZE.x/VIEWPORT_SIZE.y,1.0)*grid_height;
 	vec2 anchor = (floor(uv*grid)+0.5)/grid;
-	vec2 drift = (anchor-uv)*(strong?0.42:0.23)*smoothstep(180.0,480.0,VIEWPORT_SIZE.y);
+	float drift_strength = brush?mix(0.30,0.72,near_paint):(strong?0.42:0.23);
+	vec2 drift = (anchor-uv)*drift_strength*smoothstep(144.0,360.0,VIEWPORT_SIZE.y);
 	vec2 h = vec2(step_uv.x,step_uv.y*0.18);
 	vec2 v = vec2(-step_uv.x*0.18,step_uv.y*0.88);
 	vec2 l_uv = uv-h+drift;
@@ -61,15 +70,16 @@ void fragment() {
 	vec3 ru = texture(scene_color,ru_uv).rgb;
 	vec3 lb = texture(scene_color,lb_uv).rgb;
 	vec3 rb = texture(scene_color,rb_uv).rgb;
-	float limit = strong?12.0:20.0;
-	float wl = sample_weight(l,center,z,texture(scene_depth,l_uv).r,limit);
-	float wr = sample_weight(r,center,z,texture(scene_depth,r_uv).r,limit);
-	float wu = sample_weight(u,center,z,texture(scene_depth,u_uv).r,limit);
-	float wb = sample_weight(b,center,z,texture(scene_depth,b_uv).r,limit);
-	float wlu = sample_weight(lu,center,z,texture(scene_depth,lu_uv).r,limit);
-	float wru = sample_weight(ru,center,z,texture(scene_depth,ru_uv).r,limit);
-	float wlb = sample_weight(lb,center,z,texture(scene_depth,lb_uv).r,limit);
-	float wrb = sample_weight(rb,center,z,texture(scene_depth,rb_uv).r,limit);
+	float limit = brush?mix(14.0,5.5,near_paint):(strong?12.0:20.0);
+	float tolerance = brush?mix(1.0,1.40,near_paint):1.0;
+	float wl = sample_weight(l,center,z,texture(scene_depth,l_uv).r,limit,tolerance);
+	float wr = sample_weight(r,center,z,texture(scene_depth,r_uv).r,limit,tolerance);
+	float wu = sample_weight(u,center,z,texture(scene_depth,u_uv).r,limit,tolerance);
+	float wb = sample_weight(b,center,z,texture(scene_depth,b_uv).r,limit,tolerance);
+	float wlu = sample_weight(lu,center,z,texture(scene_depth,lu_uv).r,limit,tolerance);
+	float wru = sample_weight(ru,center,z,texture(scene_depth,ru_uv).r,limit,tolerance);
+	float wlb = sample_weight(lb,center,z,texture(scene_depth,lb_uv).r,limit,tolerance);
+	float wrb = sample_weight(rb,center,z,texture(scene_depth,rb_uv).r,limit,tolerance);
 	vec4 a = region(center,l,u,lu,wl,wu,wlu);
 	vec4 c = region(center,r,u,ru,wr,wu,wru);
 	vec4 e = region(center,l,b,lb,wl,wb,wlb);
@@ -81,11 +91,27 @@ void fragment() {
 	float support = clamp((wl+wr+wu+wb+wlu+wru+wlb+wrb)/4.0,0.0,1.0);
 	float strength = (strong?0.91:0.74)*mix(0.84,1.0,foreground);
 	strength *= mix(0.64,1.0,smoothstep(144.0,420.0,VIEWPORT_SIZE.y));
+	if (brush) {
+		strength = mix(0.73,0.98,near_paint)*mix(0.80,1.0,smoothstep(144.0,360.0,VIEWPORT_SIZE.y));
+		// Paint on a softly aligned screen-space grid. Limit the grouping
+		// to similar colors and depth so cliff edges and trunks survive.
+		vec2 brush_uv = mix(uv,anchor,0.82);
+		vec3 stamp = texture(scene_color,brush_uv).rgb;
+		float stamp_z = texture(scene_depth,brush_uv).r;
+		float stamp_weight = sample_weight(stamp,center,z,stamp_z,limit,tolerance);
+		clustered = mix(clustered,stamp,0.20*near_paint*stamp_weight);
+	}
 	vec3 painted = mix(center,clustered,strength*support);
 	float lum = luminance(painted);
-	float levels = strong?12.0:19.0;
+	float levels = brush?mix(17.0,10.0,near_paint):(strong?12.0:19.0);
 	float snapped = floor(lum*levels+0.5)/levels;
-	painted += vec3((snapped-lum)*(strong?0.50:0.28)*support);
+	if (brush) {
+		// Preserve chroma rather than adding white to every channel.
+		float target = mix(lum,snapped,mix(0.24,0.64,near_paint)*support);
+		painted *= clamp(target/max(lum,0.001),0.78,1.15);
+	} else {
+		painted += vec3((snapped-lum)*(strong?0.50:0.28)*support);
+	}
 	ALBEDO = clamp(painted,vec3(0.0),vec3(1.0));
 	ALPHA = 1.0;
 }

@@ -133,6 +133,14 @@ void fragment() {
 		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*min(1.65,inversesqrt(dot(w,w)));
 		col*=clamp(vec3(1.0)+grain*1.3*(1.0-smoothstep(7.0,62.0,d)),vec3(.55),vec3(1.45));
 	}
+	if(motion_paint==4){
+		vec2 u1=art_uv*5.7+vec2(.27,.41);
+		vec2 u2=vec2(art_uv.x*.86-art_uv.y*.51,art_uv.x*.51+art_uv.y*.86)*13.3+vec2(.61,.18);
+		vec3 fine=mix(ink(art_tile,u1,0.0),ink(art_tile,u2,0.0),.32);
+		vec3 mean=mix(ink(art_tile,u1,4.0),ink(art_tile,u2,4.0),.32);
+		vec3 factor=clamp(fine/max(mean,vec3(.08)),vec3(.55),vec3(1.50));
+		col*=mix(vec3(1.0),factor,.82);
+	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0)),0.0,3.0);
 		vec3 before=ink(art_tile,art_uv,lod);

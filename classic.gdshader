@@ -2,12 +2,21 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 uniform int kind = 0;
+uniform bool near_detail = false;
+uniform int motion_paint = 0;
+uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 tint : source_color = vec4(1.0);
 varying highp vec3 wp;
 varying highp vec3 wn;
 vec3 paint(float t, vec2 uv) {
 	vec2 px = (vec2(mod(t,8.0),floor(t/8.0))*64.0+floor(fract(uv)*64.0)+0.5)/512.0;
-	return texture(atlas,px).rgb;
+	return textureLod(atlas,px,0.0).rgb;
+}
+vec3 calm_paint(float t,vec2 uv,float lod){
+	float margin=exp2(ceil(lod))*0.5;
+	vec2 cell=clamp(fract(uv)*64.0,vec2(margin),vec2(64.0-margin));
+	vec2 px=(vec2(mod(t,8.0),floor(t/8.0))*64.0+cell)/512.0;
+	return textureLod(smooth_atlas,px,lod).rgb;
 }
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -60,8 +69,30 @@ void fragment(){
 		t=8.0;
 		c=COLOR.rgb;
 	}
-	c=paint(t,uv)*c*shade*tint.rgb;
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
+	vec3 pigment=paint(t,uv);
+	float footprint=max(max((abs(dFdx(uv))+abs(dFdy(uv))).x,(abs(dFdx(uv))+abs(dFdy(uv))).y)*64.0,.001);
+	if(near_detail && kind!=8){
+		vec3 fine=paint(t,uv*3.5+vec2(.27,.41));
+		pigment=mix(pigment,fine,.68*(1.0-smoothstep(8.0,26.0,d)));
+	}
+	if(motion_paint>0 && d<58.0 && kind!=8){
+		float target=clamp(3.6/footprint,3.5,36.0);
+		float low=target<8.0?3.5:(target<18.0?8.0:18.0);
+		float high=target<8.0?8.0:(target<18.0?18.0:36.0);
+		float blend=smoothstep(low,high,target);
+		vec3 fine=mix(paint(t,uv*low+vec2(.27,.41)),paint(t,uv*high+vec2(.27,.41)),blend);
+		vec3 mean=mix(calm_paint(t,uv*low+vec2(.27,.41),3.0),calm_paint(t,uv*high+vec2(.27,.41),3.0),blend);
+		vec3 base_mean=calm_paint(t,uv,3.0);
+		vec3 weights=vec3(.2126,.7152,.0722);
+		fine*=clamp(dot(base_mean,weights)/max(dot(mean,weights),.06),.65,1.40);
+		pigment=mix(pigment,fine,.89*(1.0-smoothstep(9.0,58.0,d)));
+	}
+	if(motion_paint==2 && d>26.0){
+		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,3.0);
+		pigment=mix(pigment,calm_paint(t,uv,lod),.90*smoothstep(26.0,48.0,d));
+	}
+	c=pigment*c*shade*tint.rgb;
 	float fog=clamp(1.0-exp(-d*(kind==8?.0079:.0105)),0.0,.91);
 	vec3 haze=mix(vec3(.35,.42,.48),vec3(.53,.58,.57),clamp((p.y+2.0)/38.0,0.0,1.0));
 	// Only the distance gets cooler; the existing foreground colors stay intact.

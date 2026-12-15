@@ -619,3 +619,8 @@ func set_scene_flat(enabled: bool) -> void:
 		flat_saved.clear()
 		scene_environment.background_mode = Environment.BG_SKY
 		scene_environment.fog_enabled = true
+
+# Source pixels can be smaller than the final displayed pixel.
+func set_output_footprint_scale(scale: float) -> void:
+	for mat_ref in _active_solid_materials():
+		mat_ref.set_shader_parameter("output_footprint_scale",scale)

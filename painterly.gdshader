@@ -15,8 +15,17 @@ uniform int astra_diag = 0;
 // minified there. Stills keep the same statistics; in motion the rows whose
 // walking flow is a whole number of pixels stop re-sampling identical points,
 // so calm and scintillating stripes no longer alternate.
+// 1 uses an interleaved-gradient pattern. Its offsets differ by nearly the
+// same amount between rows 1, 2 or 3 apart, so weaker calm stripes return at
+// shifted flows. 2 = Even 2: independent hashed offsets per pixel, with no
+// such row-to-row structure. Same offset range, gate and still statistics.
 uniform int grain_motion = 0;
 vec2 even_offset(vec2 fc){
+	if(grain_motion==2){
+		vec3 p3=fract(vec3(fc.xyx)*vec3(.1031,.1030,.0973));
+		p3+=dot(p3,p3.yzx+33.33);
+		return fract((p3.xx+p3.yz)*p3.zy)-.5;
+	}
 	float a=fract(52.9829189*fract(dot(fc,vec2(.06711056,.00583715))));
 	float b=fract(52.9829189*fract(dot(fc.yx+vec2(5.0,11.0),vec2(.06711056,.00583715))));
 	return vec2(a,b)-.5;
@@ -143,7 +152,7 @@ void fragment(){
 	}
 	vec4 jo=vec4(0.0);
 	vec2 js=vec2(0.0);
-	if(grain_motion==1){
+	if(grain_motion>0){
 		vec2 ddx=dFdx(uv),ddy=dFdy(uv);
 		vec2 e=even_offset(FRAGCOORD.xy);
 		jo=vec4(ddx*e.x,ddy*e.y);
@@ -268,7 +277,7 @@ void fragment(){
 		vec2 du=uv;
 		if(kind==0 && astra_diag!=3 && astra_diag!=4){dt=0.0;du=top/6.8;}
 		vec2 dj=du;
-		if(grain_motion==1){
+		if(grain_motion>0){
 			vec2 e=even_offset(FRAGCOORD.xy);
 			vec2 ddx=dFdx(du),ddy=dFdy(du);
 			dj=jit(du,1.0,vec4(ddx*e.x,ddy*e.y),vec2(length(ddx),length(ddy))*128.0);

@@ -17,8 +17,8 @@ jobs:
     env:
       APK: build/the-unwritten-path-astra-v016.apk
       EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.astra
-      EXPECTED_VERSION_CODE: '16'
-      EXPECTED_VERSION_NAME: '0.16.0'
+      EXPECTED_VERSION_CODE: '17'
+      EXPECTED_VERSION_NAME: '0.16.1'
     steps:
       - uses: actions/checkout@v4
       - name: Configure Godot
@@ -106,9 +106,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Experimental v0.16 - Astra band investigation
           body: |
-            Separately installable experiment ("Unwritten Path - Astra Test", com.narmanb.unwrittenpath.exp.astra, 0.16.0).
+            Separately installable experiment ("Unwritten Path - Astra Test", com.narmanb.unwrittenpath.exp.astra, 0.16.1).
             Default look unchanged (Painted / Close Grain / 180p / Ground Original / Motion Native).
-            New Motion button: Native / Even. See docs/astra-v016/ASTRA_REPORT.md on the experimental branch for the test sequence.
+            Motion button: Native / Even / Even 2. See docs/astra-v016/ASTRA_REPORT.md on the experimental branch for the test sequence.
             Not a production build; main is unchanged.
           prerelease: true
           make_latest: false

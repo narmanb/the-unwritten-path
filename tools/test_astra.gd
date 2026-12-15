@@ -50,6 +50,13 @@ func _run() -> void:
 		main._apply_style()
 		check(all_equal(motion_values(), 1), "Even survives style re-apply %d" % style)
 		main._cycle_motion()
+		check(main.grain_motion == 2 and all_equal(motion_values(), 2), "Even 2 applied in style %d" % style)
+		check(main.motion_button.text == "Motion: Even 2", "Even 2 label in style %d" % style)
+		main._toggle_style()
+		main.style_mode = style
+		main._apply_style()
+		check(all_equal(motion_values(), 2), "Even 2 survives style re-apply %d" % style)
+		main._cycle_motion()
 		check(main.grain_motion == 0 and all_equal(motion_values(), 0), "back to Native in style %d" % style)
 	main.style_mode = 0
 	main._apply_style()
@@ -75,7 +82,7 @@ func _run() -> void:
 		ground_seen.append(main.sampling_mode)
 	ground_seen.sort()
 	check(ground_seen == [0, 3, 4], "visible Ground modes Original/Flat test/Scene flat, got %s" % str(ground_seen))
-	main.grain_motion = 1
+	main.grain_motion = 2
 	main._apply_motion()
 	main.sampling_mode = 4
 	main._apply_sampling()
@@ -85,7 +92,7 @@ func _run() -> void:
 	main._apply_sampling()
 	main._apply_effect()
 	check(not main.world.scene_flat, "Scene flat restored")
-	check(all_equal(motion_values(), 1), "Even kept through Scene flat round trip")
+	check(all_equal(motion_values(), 2), "Even 2 kept through Scene flat round trip")
 	var restored_ok := true
 	for entry in main.world.swaps:
 		var node := entry["node"] as GeometryInstance3D

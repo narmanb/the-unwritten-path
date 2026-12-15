@@ -116,3 +116,55 @@ def best_shift_mismatch(frames, cols, max_dy=5, max_dx=2, band=3, thresh=THRESH)
                     best = min(best, m)
             out[i, r] = best
     return out
+
+
+def best_shift_map(frames, max_dy=5, max_dx=2, band=3, block=30, thresh=THRESH):
+    """Vectorised best_shift_mismatch for every column block at once.
+    Returns (t-1, rows, blocks); block k covers columns
+    max_dx + block*k .. max_dx + block*(k+1)."""
+    t, h, w, _ = frames.shape
+    rows = h - max_dy - band
+    nb = (w - 2 * max_dx) // block
+    out = np.empty((t - 1, rows, nb), np.float32)
+    for i in range(t - 1):
+        a, b = frames[i], frames[i + 1]
+        best = np.ones((rows, nb), np.float32)
+        for dy in range(max_dy + 1):
+            for dx in range(-max_dx, max_dx + 1):
+                pa = a[:h - max_dy, max_dx:w - max_dx]
+                pb = b[dy:h - max_dy + dy, max_dx + dx:w - max_dx + dx]
+                m = (np.abs(pa - pb).max(-1) > thresh).astype(np.float32)
+                c = np.cumsum(np.pad(m, ((1, 0), (0, 0))), axis=0)
+                rs = (c[band:band + rows] - c[:rows]) / band
+                best = np.minimum(best, rs[:, :nb * block].reshape(rows, nb, block).mean(-1))
+        out[i] = best
+    return out
+
+
+def stripe_amplitude(profile, r0=112, r1=166, win=11):
+    """Row-to-row stripe strength of a per-row mismatch profile: standard
+    deviation after removing an 11-row moving average (slow trend)."""
+    p = profile[r0 - win:r1 + win]
+    return float(np.nanstd((p - np.convolve(p, np.ones(win) / win, mode="same"))[win:-win]))
+
+
+def lab_flow(rows=np.arange(96, 176), fov_deg=77.0, height=1.62, pitch=0.08, step=0.068, half_h=90):
+    """Analytic downward flow (pixels per update) of a flat plane per row,
+    for the lab path of astra_capture.gd at its default pose."""
+    f = half_h / np.tan(np.radians(fov_deg) / 2)
+    dist = height / np.tan(np.arctan((rows + 0.5 - half_h) / f) + pitch)
+    nxt = half_h + f * np.tan(np.arctan(height / (dist - step)) - pitch) - 0.5
+    return rows, nxt - rows
+
+
+def flow_locked_amplitude(mismatch, flow, lo, hi):
+    """Amplitude of the part of a per-row mismatch that repeats once per
+    whole pixel of flow (the calm/busy stripe pattern), after a linear trend.
+    Unlike a whole-versus-half comparison it also sees calm stripes that sit
+    at other fractional flows. Returns (amplitude, flow phase of the calm
+    minimum)."""
+    sel = (flow >= lo) & (flow <= hi)
+    f, v = flow[sel], mismatch[sel]
+    x = np.stack([np.ones_like(f), f, np.cos(2 * np.pi * f), np.sin(2 * np.pi * f)], 1)
+    c, *_ = np.linalg.lstsq(x, v, rcond=None)
+    return float(np.hypot(c[2], c[3])), float((np.arctan2(-c[3], -c[2]) / (2 * np.pi)) % 1)

@@ -6,9 +6,14 @@ uniform bool near_detail = false;
 uniform int motion_paint = 0;
 uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 tint : source_color = vec4(1.0);
-// Grain motion (Astra): 0 = Native, 1 = Even. See painterly.gdshader.
+// Grain motion (Astra): 0 = Native, 1 = Even, 2 = Even 2. See painterly.gdshader.
 uniform int grain_motion = 0;
 vec2 even_offset(vec2 fc){
+	if(grain_motion==2){
+		vec3 p3=fract(vec3(fc.xyx)*vec3(.1031,.1030,.0973));
+		p3+=dot(p3,p3.yzx+33.33);
+		return fract((p3.xx+p3.yz)*p3.zy)-.5;
+	}
 	float a=fract(52.9829189*fract(dot(fc,vec2(.06711056,.00583715))));
 	float b=fract(52.9829189*fract(dot(fc.yx+vec2(5.0,11.0),vec2(.06711056,.00583715))));
 	return vec2(a,b)-.5;
@@ -120,7 +125,7 @@ void fragment(){
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
 	vec4 jo=vec4(0.0);
 	vec2 js=vec2(0.0);
-	if(grain_motion==1){
+	if(grain_motion>0){
 		vec2 ddx=dFdx(uv),ddy=dFdy(uv);
 		vec2 e=even_offset(FRAGCOORD.xy);
 		jo=vec4(ddx*e.x,ddy*e.y);

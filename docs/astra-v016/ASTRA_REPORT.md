@@ -3,9 +3,11 @@
 Baseline: `main` = `71c3752ba4019ed105fc6db8639972906f2d3c63` (v0.13, build #17), re-verified on 2026-12-15.
 Branch: `experimental/astra-v016-band-investigation` (new). `main`, `experimental/v014-irregular-grain-gemini`,
 `experimental/v014-pixel-reconstruction` and all other refs are untouched.
-APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.0 (16).
+APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.1 (17).
+0.16.0 (16) was the first test build (Motion: Native / Even). 0.16.1 adds **Even 2**; see §8.
 
-Reference images the owner supplied are in `references/`. The motion video (36 MB) is not committed.
+Reference images the owner supplied are in `references/`. The motion videos (36 MB, and the owner's later
+Even test video) are not committed.
 
 ## 1. Summary
 
@@ -32,7 +34,10 @@ Reference images the owner supplied are in `references/`. The motion video (36 M
   or gameplay.
 
 Status: strong evidence in real OpenGL captures, plus the same signature in the owner's phone video.
-The improvement on the device is **not verified**. The owner's phone test is the acceptance test.
+Owner's phone test of Even (0.16.0): "Definitely better, it's still there but I think this is an improvement."
+The owner's Even video measures about half the stripe strength of the earlier Native video (§8.1). The residual
+is partly caused by Even's own offset pattern; Even 2 removes that cause (§8.2–8.4). Even 2 is **not verified on
+the device**.
 
 ## 2. Method
 
@@ -93,6 +98,11 @@ Pure white noise shows the stripes too, so they don't depend on the brush stroke
 the calm stripes to match it, which is what makes the near field uniform. Art Off improves less, because its
 near ground is magnified and Even deliberately leaves magnified layers crisp.
 
+**Correction (0.16.1):** this whole-versus-half comparison only sees calm stripes at whole-number flows.
+Even's own offset pattern moves weaker calm stripes to other fractional flows, which this table cannot see,
+so the Even column overstates the improvement. The flow-locked measure in §8.2 sees stripes at any phase.
+The trail measure in §3.3 was not affected, and it showed roughly a halving, not removal.
+
 ### 3.3 Real trail terrain: stripe amplitude (detrended row profile; lower = more uniform)
 
 | style / art | Native | Even |
@@ -143,10 +153,13 @@ near ground is magnified and Even deliberately leaves magnified layers crisp.
   to v0.13. Painterly also has the `astra_diag` diagnostic ladder (default 0).
 * `surface.gdshader` (Modern): the same offset only on the explicit level-0 Close Grain / Fixed Grain detail
   samples. Modern's mipmapped base textures are untouched.
+* 0.16.1: `grain_motion` 2 = **Even 2** in all three shaders. It uses the same offset range, gate and layers,
+  but takes the per-pixel offset from an independent hash (`fract` arithmetic on `FRAGCOORD`, no sine and no
+  texture). `grain_motion > 0` enables the offset; values 0 and 1 render exactly as in 0.16.0.
 * `valley.gd`: `set_grain_motion()`. `main.gd`: Motion button (touch; controller right-stick click; desktop
-  F6), status line shows "EVEN MOTION" when on, and visible Art / Ground cycles are reduced as requested
-  (ids unchanged).
-* `export_presets.cfg`, `project.godot`: Astra package id, label, 0.16.0 (16).
+  F6) cycles Native / Even / Even 2. The status line shows "EVEN MOTION" or "EVEN 2 MOTION". Visible Art / Ground
+  cycles are reduced as requested (ids unchanged).
+* `export_presets.cfg`, `project.godot`: Astra package id, label, 0.16.1 (17).
 * `tools/astra_capture.gd`, `tools/astra_analyze.py`, `tools/test_astra.gd`: harness, metrics and wiring test.
 * `.github/workflows/android-astra-investigation.yml`: branch-only build, separate signing cache, package
   verification and a uniquely named prerelease. `.github/workflows/android.yml` is unchanged.
@@ -160,10 +173,11 @@ app. The Astra build installs alongside it and does not replace it.
 |---|---|
 | Godot 4.3 import (headless) | no parse, script or shader errors |
 | headless startup | same 142 dummy-renderer "Parameter m is null" messages as untouched v0.13 (pre-existing); no new errors |
-| `tools/test_astra.gd` headless and real GL | PASSED (defaults, Motion in all 3 styles, style re-apply, Art/Ground cycles, Scene flat round trip) |
-| real-GL shader compile, Painted/Classic/Modern × Native/Even | no errors |
-| Native bit-identical to v0.13 | yes, every capture compared (§3.4) |
-| relative shader cost (llvmpipe, 1080p internal) | no measurable difference (≈60 s/60 frames either way); **not** an Android measurement |
+| `tools/test_astra.gd` headless and real GL | PASSED (defaults, Native → Even → Even 2 → Native in all 3 styles, style re-apply, Art/Ground cycles, Scene flat round trip) |
+| real-GL shader compile, Painted/Classic/Modern × Native/Even/Even 2 | no errors |
+| Native bit-identical to v0.13 | yes, every capture compared (§3.4); re-checked in 0.16.1 (Close Grain, Fixed Grain, Art Off) |
+| 0.16.1 Even bit-identical to 0.16.0 Even | yes (Close Grain, Fixed Grain, Art Off, 30 frames each) |
+| relative shader cost (llvmpipe, 1080p internal) | no measurable difference (≈60 s/60 frames either way; Even vs Even 2: 53.3–53.6 s per 40-frame run, both); **not** an Android measurement |
 | Android | not run here; see CI run and owner test |
 
 ## 6. Limitations and open risks
@@ -174,6 +188,8 @@ app. The Astra build installs alongside it and does not replace it.
   over the busy look, Even is the wrong direction. The opposite direction (make everything calm) needs
   temporally stable sampling and would change the distant boil the owner likes; it was not built.
 * Art Off and other magnified base layers improve only partly, by design, to keep chunky edges crisp.
+* Even 2 still leaves a small, measurable stripe in Close Grain (§8.3). Independent offsets cannot make every
+  row's persistence identical for layers with only a few texels per pixel.
 * World-anchored variation (stepped light, wash tile switching, canopy shadow, terrain slope) is untouched.
 * The 60 Hz physics step shown at 120 Hz (each position twice) is part of the mechanism. It was left as is to
   keep gameplay unchanged. Moving the camera every frame would shift the stripes but not remove them.
@@ -185,8 +201,9 @@ app. The Astra build installs alongside it and does not replace it.
 3. Walk forward along the trail from the start for about 10 seconds. Watch the lower third of the screen for
    the calm and busy bands.
 4. Tap **Motion** so it reads Even (the status line shows EVEN MOTION), then walk the same stretch again.
+   Tap it once more for **Even 2** (EVEN 2 MOTION) and walk it a third time. Another tap returns to Native.
 5. Repeat steps 3–4 with Art: Fixed Grain, then while looking down a little. If a controller is connected, also try sprinting (A). Touch has no sprint, but a shorter push of the move thumb walks slower, which also moves the bands.
-6. Stand still and compare a screenshot in each mode (Native, then Even) at the same spot.
+6. Stand still and compare a screenshot in each mode (Native, Even, Even 2) at the same spot.
 
 What the outcomes mean:
 
@@ -198,3 +215,122 @@ What the outcomes mean:
   else dominates there. Please send a short Native vs Even video at the same spot.
 * **In Native, the bands change spacing when sprinting or looking down:** that by itself confirms the
   motion-step mechanism on the device.
+
+## 8. Follow-up: the owner's Even video, and Even 2 (0.16.1)
+
+### 8.1 Owner's Even test video
+
+The owner recorded a phone video of 0.16.0 with the HUD reading Painted / Close Grain / Ground Original /
+Motion Even / 180p. The clip is 2340×1080, about 120 fps, 4.3 s long, and contains 240 distinct updates. It was
+reduced to 180p and de-duplicated the same way as the first video. It contains three kinds of motion:
+
+* looking down while walking (updates 10–60, about 3–5 px flow per update at the bottom of the screen);
+* walking forward along the trail (95–160, about 3 px per update at the bottom);
+* moving backward and sideways (180–235).
+
+The first (Native) video walked forward at about 2 px per update. The two videos are not the same path or speed,
+so only broad comparisons are fair.
+
+Stripe amplitude in the path columns (152–242), using `best_shift_map` at the compressed-video threshold 0.07,
+then `stripe_amplitude` on rows 112–166:
+
+| clip | path centre | left bank | right bank |
+|---|---|---|---|
+| first video, Native, walking forward (updates 20–140) | 0.031 | 0.011 | 0.008 |
+| Even video, walking forward (95–160) | **0.014** | 0.005 | 0.007 |
+| Even video, looking down (10–60) | 0.008 | 0.006 | 0.005 |
+| Even video, backward (180–235) | 0.006 | 0.005 | 0.004 |
+
+`evidence/owner-video-kymographs.png` plots each screen row (down) against time (across). The Native video
+shows sharp dark (calm) stripes in the lower screen. In the Even video they are much fainter but still traceable,
+which matches the owner's "it's still there". `evidence/owner-video-native-vs-even-busy-map.jpg` shows where
+pixels re-sample (white) or move cleanly (black). The curved calm arcs across the path and banks are much weaker
+with Even but not gone.
+
+### 8.2 Cause of the residual: Even's offset pattern repeats from row to row
+
+Even (0.16.0) takes its offsets from an interleaved-gradient pattern. That pattern is built for smooth
+dithering, so a pixel's offset differs from the offset of the pixel k rows below by almost the same amount
+everywhere. Measured over the 390×180 screen:
+
+* k = 2: 89% of pixels share one vertical difference (+0.11 px).
+* k = 3: 93% of pixels share one horizontal difference (about −0.07 px).
+
+At a flow of k plus that difference, most pixels again land on the same world points they showed before, so
+weaker calm stripes come back at shifted flows. The whole-versus-half table in §3.2 could not see them. Even 2
+uses an independent hash per pixel instead. For every k the differences spread smoothly over −1…+1 px, so no
+flow brings the samples back into line.
+
+The flat lab plane uses analytic flow, rows 96–175, so each band of flow ranges over different rows.
+`flow_locked_amplitude` measures the part of the mismatch that repeats once per whole pixel of flow (lower =
+weaker stripes):
+
+| flow range (px per update) | 0.5–1.5 | 1.0–2.0 | 1.5–2.5 | 2.0–3.0 | 2.4–3.4 |
+|---|---|---|---|---|---|
+| Close Grain, Native | .211 | .107 | .059 | .134 | .150 |
+| Close Grain, Even | .036 | .068 | .053 | .078 | .081 |
+| Close Grain, Even 2 | .057 | .041 | .045 | .049 | .039 |
+| Fixed Grain, Native | .106 | .103 | .101 | .091 | .088 |
+| Fixed Grain, Even | .013 | .018 | .045 | .038 | .029 |
+| Fixed Grain, Even 2 | .021 | .025 | .015 | .016 | .013 |
+
+Even 2 roughly halves what Even leaves in the near field (the higher flows, lower on the screen), where the owner
+sees the bands. In the far band (0.5–1.5) Even happens to sit slightly lower.
+
+### 8.3 Real trail terrain, 0.16.1 (90 updates; stripe amplitude, rows 112–166)
+
+Each cell gives path centre (columns 152–242) / right bank (242–362). These are wider columns than §3.3 used,
+so the two tables' absolute values differ slightly. The left bank, at about 0.002–0.005 in every mode, shows the
+floor of this measure.
+
+| style / art | Native | Even | Even 2 |
+|---|---|---|---|
+| Painted Close Grain | .049 / .022 | .020 / .012 | **.016 / .005** |
+| Painted Fixed Grain | .037 / .018 | .009 / .008 | **.004 / .003** |
+| Painted Art Off | .021 / .011 | .014 / .009 | .014 / .008 |
+| Painted Near Paint | .048 / .024 | .018 / .013 | **.013 / .007** |
+| Classic Close Grain | .040 / .016 | .017 / .010 | .019 / .006 |
+| Modern Close Grain | .046 / .021 | .016 / .011 | .015 / .008 |
+| Modern Fixed Grain | .036 / .020 | .010 / .008 | .009 / .005 |
+
+Other motion, rows 100–160, path centre / most of the width:
+
+| case | Native | Even | Even 2 |
+|---|---|---|---|
+| sprint step, pitched down, Close Grain | .057 / .023 | .024 / .009 | **.018 / .006** |
+| 30° yaw, Fixed Grain | .018 / .010 | .003 / .003 | .004 / .002 |
+| walking backward, Close Grain | .048 / .024 | .021 / .010 | **.014 / .006** |
+
+### 8.4 Look preservation (stills, trail, rows 95–175, 30 frames)
+
+| art | mode | streak index | luminance s.d. | colour histogram L1 vs Native | equal-neighbour fraction across |
+|---|---|---|---|---|---|
+| Close Grain | Native | 0.57 | 0.160 | 0 | 0.133 |
+| | Even | 0.23 | 0.160 | 0.005 | 0.096 |
+| | Even 2 | 0.30 | 0.160 | 0.006 | 0.105 |
+| Fixed Grain | Native | 0.13 | 0.123 | 0 | 0.059 |
+| | Even | 0.05 | 0.123 | 0.005 | 0.039 |
+| | Even 2 | 0.08 | 0.123 | 0.004 | 0.050 |
+
+Even 2 keeps a little more of the horizontal stroke structure than Even and has the same palette and contrast.
+In crops (`evidence/stills-close-grain-native-even-even2.png`, `evidence/stills-fixed-grain-native-even-even2.png`),
+Even's mid-ground shows a faintly regular dither texture. Even 2's fragments are irregular, closer to the
+existing brushwork.
+
+### 8.5 Tested this round and not adopted
+
+* **Offsets on magnified layers too** (gate `smoothstep(.3,.8)` instead of `(.75,1.5)`). No change for Close
+  Grain or Fixed Grain. Art Off improved from .014 to .010, but chunky near strokes would get dithered edges.
+  Not adopted.
+* **Offset on the wash mask** (the world-anchored patch map that switches ground tiles). It changed 4% of pixels
+  and had no measurable effect on the stripes. Not adopted.
+
+### 8.6 Remaining options (not built)
+
+* **Camera interpolation to every displayed frame.** The phone shows each 60 Hz position twice at 120 fps.
+  Drawing the camera at interpolated positions would halve the per-frame flow, leave fewer stripe rows on screen
+  and remove the doubled-frame judder. Gameplay physics would be unchanged, but the view would lag by up to one
+  physics step (about 17 ms) and motion would feel smoother. That change of feel is the owner's call.
+* **Art Off near field:** see 8.5. It would cost some crispness of chunky near strokes.
+* **Larger offset range:** this would further weaken the Close Grain residual, but it scrambles stills more.
+  Not recommended under the look-first rule.

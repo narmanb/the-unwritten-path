@@ -31,8 +31,9 @@ const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test", "Scene flat"]
 const VISIBLE_EFFECT_IDS = [0,5,6,10]
 const VISIBLE_GROUND_IDS = [0,3,4]
 # Astra grain motion: Native = unchanged sampling; Even = fixed per-pixel
-# sample offsets that stop calm/scintillating stripes alternating in motion.
-const MOTION_NAMES = ["Native", "Even"]
+# sample offsets that stop calm/scintillating stripes alternating in motion;
+# Even 2 = the same with independent (hashed) offsets, no row-to-row pattern.
+const MOTION_NAMES = ["Native", "Even", "Even 2"]
 var grain_motion := 0
 var motion_button: Button
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
@@ -351,7 +352,7 @@ func _physics_process(delta: float) -> void:
 	if fps_timer >= 0.4:
 		fps_timer = 0
 		world.update_painted_lod(player.global_position)
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode]) + (" / EVEN MOTION" if grain_motion == 1 else "")).to_upper(), player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode]) + (" / " + str(MOTION_NAMES[grain_motion]) + " motion" if grain_motion > 0 else "")).to_upper(), player.position.x, player.position.z]
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()

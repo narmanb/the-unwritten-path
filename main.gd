@@ -20,11 +20,12 @@ var heights := [144, 180, 240, 270, 360, 480, 540, 720, 900, 1080]
 var music_button: Button
 var style_button: Button
 var effect_button: Button
-var effect_quad: MeshInstance3D
+var effect_view: SubViewport
+var effect_screen: TextureRect
 var effect_material: ShaderMaterial
 var effect_mode := 5
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check"]
-const ART_EFFECT = preload("res://art_reconstruct.gdshader")
+const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
 var music: AudioStreamPlayer
@@ -150,6 +151,8 @@ func _resize() -> void:
 	var sz := get_viewport().get_visible_rect().size
 	var h: int = heights[quality_index]
 	view.size = Vector2i(maxi(1, roundi(h * sz.x / maxf(1.0, sz.y))), h)
+	if is_instance_valid(effect_view):
+		effect_view.size = view.size
 	# Use the system safe area as well as a generous rounded-corner margin.
 	var margin_x := maxf(32.0, sz.x * 0.025)
 	var margin_y := maxf(20.0, sz.y * 0.03)
@@ -277,6 +280,8 @@ func _physics_process(delta: float) -> void:
 	pitch = clampf(pitch, -1.42, 1.42)
 	player.rotation.y = yaw
 	camera.rotation.x = pitch
+	if effect_view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+		effect_material.set_shader_parameter("camera_pitch", pitch)
 	motion = motion.limit_length()
 	var dir := player.transform.basis * Vector3(motion.x, 0, motion.y)
 	var speed := 7.0 if sprint else 4.1
@@ -335,28 +340,35 @@ func _toggle_style() -> void:
 	style_mode = (style_mode + 1) % STYLE_NAMES.size()
 	_apply_style()
 
-# Draw inside the same 3D viewport as the scene; native HUD stays unfiltered.
+# Filter the completed 3D viewport through a low-resolution 2D target.
+# Explicit texture input avoids the unreliable spatial screen/depth pass.
 func _setup_art_effect() -> void:
-	effect_quad = MeshInstance3D.new()
-	effect_quad.name = "Artistic reconstruction"
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2.0, 2.0)
-	effect_quad.mesh = quad
-	effect_quad.extra_cull_margin = 16384.0
-	effect_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	effect_view = SubViewport.new()
+	effect_view.disable_3d = true
+	effect_view.size = view.size
+	effect_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(effect_view)
+	effect_screen = TextureRect.new()
+	effect_screen.texture = view.get_texture()
+	effect_screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	effect_screen.stretch_mode = TextureRect.STRETCH_SCALE
+	effect_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	effect_view.add_child(effect_screen)
+	effect_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	effect_material = ShaderMaterial.new()
 	effect_material.shader = ART_EFFECT
-	effect_material.render_priority = 127
-	effect_quad.material_override = effect_material
-	camera.add_child(effect_quad)
-	effect_quad.position.z = -1.0
+	effect_material.set_shader_parameter("world_image", view.get_texture())
+	effect_material.set_shader_parameter("vertical_fov", deg_to_rad(camera.fov))
+	effect_screen.material = effect_material
 
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))
-	effect_quad.visible = effect_mode != 0
-	if effect_mode != 0:
-		effect_material.set_shader_parameter("preset", 5 if effect_mode == 6 or effect_mode == 7 else effect_mode)
+	var canvas_enabled := (effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8
+	effect_material.set_shader_parameter("preset", effect_mode)
+	effect_material.set_shader_parameter("camera_pitch", pitch)
+	effect_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if canvas_enabled else SubViewport.UPDATE_DISABLED
+	screen.texture = effect_view.get_texture() if canvas_enabled else view.get_texture()
 	effect_button.text = "Art: %s" % EFFECT_NAMES[effect_mode]
 
 func _cycle_effect() -> void:

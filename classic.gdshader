@@ -18,6 +18,17 @@ vec3 calm_paint(float t,vec2 uv,float lod){
 	vec2 px=(vec2(mod(t,8.0),floor(t/8.0))*64.0+cell)/512.0;
 	return textureLod(smooth_atlas,px,lod).rgb;
 }
+// All four fixed frequencies overlap continuously. No discrete octave
+// selection, moving UV scale, or hard camera-distance cutoff.
+vec4 grain_weights(float footprint){
+	float target=log2(clamp(3.6/max(footprint,.001),3.5,36.0));
+	vec4 delta=vec4(log2(3.5),3.0,log2(18.0),log2(36.0))-target;
+	vec4 w=exp2(-.65*delta*delta);
+	return w/dot(w,vec4(1.0));
+}
+vec3 grain_residual(float tile,vec2 uv){
+	return paint(tile,uv)-calm_paint(tile,uv,3.0);
+}
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
@@ -76,7 +87,7 @@ void fragment(){
 		vec3 fine=paint(t,uv*3.5+vec2(.27,.41));
 		pigment=mix(pigment,fine,.68*(1.0-smoothstep(8.0,26.0,d)));
 	}
-	if(motion_paint>0 && d<58.0 && kind!=8){
+	if((motion_paint==1 || motion_paint==2) && d<58.0 && kind!=8){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		float low=target<8.0?3.5:(target<18.0?8.0:18.0);
 		float high=target<8.0?8.0:(target<18.0?18.0:36.0);
@@ -87,6 +98,19 @@ void fragment(){
 		vec3 weights=vec3(.2126,.7152,.0722);
 		fine*=clamp(dot(base_mean,weights)/max(dot(mean,weights),.06),.65,1.40);
 		pigment=mix(pigment,fine,.89*(1.0-smoothstep(9.0,58.0,d)));
+	}
+	if(motion_paint==3 && kind!=8){
+		float fp=footprint;
+		if(kind==0){fp=max(length(dFdx(p)),length(dFdy(p)))*64.0/(t==7.0?3.2:5.0);}
+		vec4 w=grain_weights(fp);
+		vec3 g0=grain_residual(t,uv*3.5+vec2(.27,.41));
+		vec3 g1=grain_residual(t,uv*8.0+vec2(.61,.18));
+		vec3 g2=grain_residual(t,uv*18.0+vec2(.16,.73));
+		vec3 g3=grain_residual(t,uv*36.0+vec2(.42,.29));
+		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*min(1.65,inversesqrt(dot(w,w)));
+		vec3 mean=calm_paint(t,uv,3.0);
+		vec3 layered=mean+(pigment-mean)*.38+grain*1.45;
+		pigment=mix(pigment,clamp(layered,vec3(0.0),vec3(1.0)),.92*(1.0-smoothstep(7.0,62.0,d)));
 	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,3.0);

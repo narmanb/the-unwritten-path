@@ -4,6 +4,8 @@ uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
 uniform int kind = 0;
 uniform bool near_detail = false;
 uniform int motion_paint = 0;
+// Derivatives are measured in source pixels; restore the final output footprint.
+uniform float output_footprint_scale = 1.0;
 uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 tint : source_color = vec4(1.0);
 varying highp vec3 wp;
@@ -106,7 +108,7 @@ void fragment(){
 	}
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
 	vec3 pigment=terrain_sample(t,uv,d);
-	float footprint=max(max((abs(dFdx(uv))+abs(dFdy(uv))).x,(abs(dFdx(uv))+abs(dFdy(uv))).y)*64.0,.001);
+	float footprint=max((max((abs(dFdx(uv))+abs(dFdy(uv))).x,(abs(dFdx(uv))+abs(dFdy(uv))).y)*64.0)*output_footprint_scale,.001);
 	if(near_detail && kind!=8){
 		vec3 fine=terrain_sample(t,uv*3.5+vec2(.27,.41),d);
 		pigment=mix(pigment,fine,.68*(1.0-smoothstep(8.0,26.0,d)));
@@ -125,7 +127,7 @@ void fragment(){
 	}
 	if(motion_paint==3 && d<62.0 && kind!=8){
 		float fp=footprint;
-		if(kind==0){fp=max(length(dFdx(p)),length(dFdy(p)))*64.0/(t==7.0?3.2:5.0);}
+		if(kind==0){fp=max(length(dFdx(p)),length(dFdy(p)))*64.0/(t==7.0?3.2:5.0)*output_footprint_scale;}
 		vec4 w=grain_weights(fp);
 		vec3 g0=(terrain_sample(t,uv*3.5+vec2(.27,.41),d)-calm_paint(t,uv*3.5+vec2(.27,.41),3.0));
 		vec3 g1=(terrain_sample(t,uv*8.0+vec2(.61,.18),d)-calm_paint(t,uv*8.0+vec2(.61,.18),3.0));

@@ -99,7 +99,7 @@ void fragment(){
 		fine*=clamp(dot(base_mean,weights)/max(dot(mean,weights),.06),.65,1.40);
 		pigment=mix(pigment,fine,.89*(1.0-smoothstep(9.0,58.0,d)));
 	}
-	if(motion_paint==3 && kind!=8){
+	if(motion_paint==3 && d<62.0 && kind!=8){
 		float fp=footprint;
 		if(kind==0){fp=max(length(dFdx(p)),length(dFdy(p)))*64.0/(t==7.0?3.2:5.0);}
 		vec4 w=grain_weights(fp);

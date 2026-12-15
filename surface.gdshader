@@ -97,7 +97,7 @@ void fragment() {
 		float weight=motion_paint>0?.83*(1.0-smoothstep(9.0,58.0,d)):.68*(1.0-smoothstep(8.0,26.0,d));
 		col*=mix(vec3(1.0),factor,weight);
 	}
-	if(motion_paint==3){
+	if(motion_paint==3 && d<62.0){
 		float footprint_stable=footprint;
 		if(kind==0){footprint_stable=max(length(dFdx(p)),length(dFdy(p)))*64.0/4.5;}
 		vec4 w=grain_weights(footprint_stable);

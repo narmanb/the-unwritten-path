@@ -20,6 +20,17 @@ vec3 calm_pigment(float tile,vec2 uv,float lod){
 	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+cell)/512.0;
 	return textureLod(smooth_atlas,px,lod).rgb;
 }
+// All four fixed frequencies overlap continuously. No discrete octave
+// selection, moving UV scale, or hard camera-distance cutoff.
+vec4 grain_weights(float footprint){
+	float target=log2(clamp(3.6/max(footprint,.001),3.5,36.0));
+	vec4 delta=vec4(log2(3.5),3.0,log2(18.0),log2(36.0))-target;
+	vec4 w=exp2(-.65*delta*delta);
+	return w/dot(w,vec4(1.0));
+}
+vec3 grain_residual(float tile,vec2 uv){
+	return pigment(tile,uv)-calm_pigment(tile,uv,3.5);
+}
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
@@ -100,7 +111,7 @@ void fragment(){
 	// actual pixel footprint, rather than smearing the completed image.
 	vec2 footprint_uv=abs(dFdx(uv))+abs(dFdy(uv));
 	float footprint=max(max(footprint_uv.x,footprint_uv.y)*128.0,0.001);
-	if(motion_paint>0 && d<58.0 && kind!=8 && kind!=10){
+	if((motion_paint==1 || motion_paint==2) && d<58.0 && kind!=8 && kind!=10){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		vec3 detail;
 		if(target<8.0){
@@ -131,6 +142,29 @@ void fragment(){
 		// Keep the large-scale brushwork underneath, with sharper irregular
 		// marks on top; no time-varying random noise.
 		c=mix(c,detail,weight);
+	}
+	if(motion_paint==3 && kind!=8 && kind!=10){
+		// Stable world-space footprints on terrain avoid sudden derivative
+		// changes when its material or texture projection switches.
+		float fp=footprint;
+		if(kind==0){
+			float tile_size=tile==0.0||tile==12.0?6.8:(tile==1.0?5.3:(tile==7.0?5.0:8.0));
+			fp=max(length(dFdx(p)),length(dFdy(p)))*128.0/tile_size;
+		}
+		vec4 w=grain_weights(fp);
+		// Remove the local mean of each layer before combining. This keeps
+		// the coarse surface palette while the fine marks add contrast.
+		vec3 g0=grain_residual(tile,uv*3.5+vec2(.27,.41));
+		vec3 g1=grain_residual(tile,uv*8.0+vec2(.61,.18));
+		vec3 g2=grain_residual(tile,uv*18.0+vec2(.16,.73));
+		vec3 g3=grain_residual(tile,uv*36.0+vec2(.42,.29));
+		float gain=min(1.65,inversesqrt(dot(w,w)));
+		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*gain;
+		vec3 base_mean=mix(calm_pigment(tile,uv,3.5),calm_pigment(tile,uv*.29+vec2(.31,.47),3.0),.25+smoothstep(24.0,125.0,d)*.35);
+		vec3 layered=base_mean+(c-base_mean)*.38+grain*1.45;
+		// Long continuous falloff; no near-field cutoff or separate ring.
+		float amount=.92*(1.0-smoothstep(7.0,62.0,d));
+		c=mix(c,clamp(layered,vec3(0.0),vec3(1.0)),amount);
 	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,4.0);

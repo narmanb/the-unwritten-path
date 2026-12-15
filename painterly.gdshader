@@ -5,6 +5,8 @@ uniform sampler2D canopy : filter_linear, repeat_disable;
 uniform int kind = 0;
 uniform bool near_detail = false;
 uniform int motion_paint = 0;
+// Derivatives are measured in source pixels; restore the final output footprint.
+uniform float output_footprint_scale = 1.0;
 uniform sampler2D smooth_atlas : source_color, filter_linear_mipmap, repeat_disable;
 varying highp vec3 wp;
 varying highp vec3 wn;
@@ -134,7 +136,7 @@ void fragment(){
 	// Select a blend of fixed world-space detail scales according to the
 	// actual pixel footprint, rather than smearing the completed image.
 	vec2 footprint_uv=abs(dFdx(uv))+abs(dFdy(uv));
-	float footprint=max(max(footprint_uv.x,footprint_uv.y)*128.0,0.001);
+	float footprint=max((max(footprint_uv.x,footprint_uv.y)*128.0)*output_footprint_scale,0.001);
 	if((motion_paint==1 || motion_paint==2) && d<58.0 && kind!=8 && kind!=10){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		vec3 detail;
@@ -173,7 +175,7 @@ void fragment(){
 		float fp=footprint;
 		if(kind==0){
 			float tile_size=tile==0.0||tile==12.0?6.8:(tile==1.0?5.3:(tile==7.0?5.0:8.0));
-			fp=max(length(dFdx(p)),length(dFdy(p)))*128.0/tile_size;
+			fp=max(length(dFdx(p)),length(dFdy(p)))*128.0/tile_size*output_footprint_scale;
 		}
 		vec4 w=grain_weights(fp);
 		// Remove the local mean of each layer before combining. This keeps

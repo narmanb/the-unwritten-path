@@ -23,7 +23,10 @@ var effect_button: Button
 var effect_view: SubViewport
 var effect_screen: TextureRect
 var effect_material: ShaderMaterial
-var effect_mode := 9
+var effect_mode := 6
+var sampling_mode := 1
+var sampling_button: Button
+const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test"]
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
@@ -123,6 +126,11 @@ func _build_hud() -> void:
 	hud.add_child(effect_button)
 	effect_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	effect_button.pressed.connect(_cycle_effect)
+	sampling_button = Button.new()
+	sampling_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(sampling_button)
+	sampling_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	sampling_button.pressed.connect(_cycle_sampling)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -184,6 +192,11 @@ func _resize() -> void:
 	effect_button.offset_top = style_button.offset_bottom + 8
 	effect_button.offset_bottom = effect_button.offset_top + bh
 	effect_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
+	sampling_button.offset_right = -margin_x
+	sampling_button.offset_left = -margin_x - bw * 1.12
+	sampling_button.offset_top = effect_button.offset_bottom + 8
+	sampling_button.offset_bottom = sampling_button.offset_top + bh
+	sampling_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -206,6 +219,9 @@ func _input(event: InputEvent) -> void:
 		elif effect_button.get_global_rect().has_point(event.position):
 			_cycle_effect()
 			get_viewport().set_input_as_handled()
+		elif sampling_button.get_global_rect().has_point(event.position):
+			_cycle_sampling()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
@@ -213,6 +229,8 @@ func _input(event: InputEvent) -> void:
 			_toggle_style()
 		elif event.button_index == JOY_BUTTON_LEFT_SHOULDER:
 			_cycle_effect()
+		elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			_cycle_sampling()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -227,6 +245,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_style()
 		if event.keycode == KEY_F4:
 			_cycle_effect()
+		if event.keycode == KEY_F5:
+			_cycle_sampling()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -330,6 +350,7 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_style(style_mode)
+	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0)))
 	world.update_painted_lod(player.global_position)
@@ -374,3 +395,11 @@ func _apply_effect() -> void:
 func _cycle_effect() -> void:
 	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
 	_apply_effect()
+
+func _apply_sampling() -> void:
+	world.set_ground_sampling(sampling_mode)
+	sampling_button.text = "Ground: %s" % SAMPLING_NAMES[sampling_mode]
+
+func _cycle_sampling() -> void:
+	sampling_mode = (sampling_mode + 1) % SAMPLING_NAMES.size()
+	_apply_sampling()

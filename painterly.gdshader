@@ -31,6 +31,30 @@ vec4 grain_weights(float footprint){
 vec3 grain_residual(float tile,vec2 uv){
 	return pigment(tile,uv)-calm_pigment(tile,uv,3.5);
 }
+// Filter only terrain minification, leaving the display's pixel grid intact.
+uniform int ground_sampling = 0;
+vec3 terrain_sample(float tile,vec2 uv,float distance_m){
+	vec3 raw_color=pigment(tile,uv);
+	if(kind!=0 || ground_sampling==0 || ground_sampling==3){return raw_color;}
+	vec2 dx=dFdx(uv),dy=dFdy(uv);
+	float ax=length(dx)*128.0,ay=length(dy)*128.0;
+	float major=max(ax,ay),minor=min(ax,ay);
+	float amount=smoothstep(.85,3.2,major);
+	if(ground_sampling==1){
+		amount*=.78*(1.0-smoothstep(12.0,48.0,distance_m));
+	}
+	if(amount<=.001){return raw_color;}
+	// Continuous mip blending, independent of the project's nearest-mip flag.
+	// Two offset samples approximate the long axis of the pixel footprint.
+	float lod=clamp(log2(max(1.0,max(minor,major*.42))),0.0,4.0);
+	float low=floor(lod),high=min(low+1.0,4.0);
+	// Smoothly select the long direction to avoid a new abrupt axis switch.
+	float axis=smoothstep(-.20,.20,(ax-ay)/max(major,.001));
+	vec2 shift=mix(dy,dx,axis)*.26;
+	vec3 a=mix(calm_pigment(tile,uv-shift,low),calm_pigment(tile,uv-shift,high),fract(lod));
+	vec3 b=mix(calm_pigment(tile,uv+shift,low),calm_pigment(tile,uv+shift,high),fract(lod));
+	return mix(raw_color,(a+b)*.5,amount);
+}
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
@@ -94,16 +118,16 @@ void fragment(){
 		tone=.29;
 		uv=plane/3.0;
 	}
-	vec3 c=pigment(tile,uv);
+	vec3 c=terrain_sample(tile,uv,d);
 	// Broad color masses remain visible at 1080p. No screen-space pixelation.
-	vec3 broad=pigment(tile,uv*.29+vec2(.31,.47));
+	vec3 broad=terrain_sample(tile,uv*.29+vec2(.31,.47),d);
 	c=mix(c,broad,.25+smoothstep(24.0,125.0,d)*.35);
 	// Optional second experiment: the coarse foreground view needs small
 	// painted marks to merge. Use a fixed world-space pigment frequency;
 	// fade the contribution with distance, never animate or rescale the UVs.
 	if (near_detail && d<26.0 && kind!=8 && kind!=10) {
 		float detail_weight=0.68*(1.0-smoothstep(8.0,26.0,d));
-		vec3 fine=pigment(tile,uv*3.5+vec2(.27,.41));
+		vec3 fine=terrain_sample(tile,uv*3.5+vec2(.27,.41),d);
 		c=mix(c,fine,detail_weight);
 	}
 	// The missing close-up texture detail is a projected-size problem.
@@ -115,11 +139,11 @@ void fragment(){
 		float target=clamp(3.6/footprint,3.5,36.0);
 		vec3 detail;
 		if(target<8.0){
-			detail=mix(pigment(tile,uv*3.5+vec2(.27,.41)),pigment(tile,uv*8.0+vec2(.61,.18)),smoothstep(3.5,8.0,target));
+			detail=mix(terrain_sample(tile,uv*3.5+vec2(.27,.41),d),terrain_sample(tile,uv*8.0+vec2(.61,.18),d),smoothstep(3.5,8.0,target));
 		}else if(target<18.0){
-			detail=mix(pigment(tile,uv*8.0+vec2(.61,.18)),pigment(tile,uv*18.0+vec2(.16,.73)),smoothstep(8.0,18.0,target));
+			detail=mix(terrain_sample(tile,uv*8.0+vec2(.61,.18),d),terrain_sample(tile,uv*18.0+vec2(.16,.73),d),smoothstep(8.0,18.0,target));
 		}else{
-			detail=mix(pigment(tile,uv*18.0+vec2(.16,.73)),pigment(tile,uv*36.0+vec2(.42,.29)),smoothstep(18.0,36.0,target));
+			detail=mix(terrain_sample(tile,uv*18.0+vec2(.16,.73),d),terrain_sample(tile,uv*36.0+vec2(.42,.29),d),smoothstep(18.0,36.0,target));
 		}
 		// Match the local average luminance of the fine pigment to the
 		// underlying material so the blend cannot create a pale ring.
@@ -154,10 +178,10 @@ void fragment(){
 		vec4 w=grain_weights(fp);
 		// Remove the local mean of each layer before combining. This keeps
 		// the coarse surface palette while the fine marks add contrast.
-		vec3 g0=grain_residual(tile,uv*3.5+vec2(.27,.41));
-		vec3 g1=grain_residual(tile,uv*8.0+vec2(.61,.18));
-		vec3 g2=grain_residual(tile,uv*18.0+vec2(.16,.73));
-		vec3 g3=grain_residual(tile,uv*36.0+vec2(.42,.29));
+		vec3 g0=(terrain_sample(tile,uv*3.5+vec2(.27,.41),d)-calm_pigment(tile,uv*3.5+vec2(.27,.41),3.5));
+		vec3 g1=(terrain_sample(tile,uv*8.0+vec2(.61,.18),d)-calm_pigment(tile,uv*8.0+vec2(.61,.18),3.5));
+		vec3 g2=(terrain_sample(tile,uv*18.0+vec2(.16,.73),d)-calm_pigment(tile,uv*18.0+vec2(.16,.73),3.5));
+		vec3 g3=(terrain_sample(tile,uv*36.0+vec2(.42,.29),d)-calm_pigment(tile,uv*36.0+vec2(.42,.29),3.5));
 		float gain=min(1.65,inversesqrt(dot(w,w)));
 		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*gain;
 		vec3 base_mean=mix(calm_pigment(tile,uv,3.5),calm_pigment(tile,uv*.29+vec2(.31,.47),3.0),.25+smoothstep(24.0,125.0,d)*.35);
@@ -188,4 +212,5 @@ void fragment(){
 	vec3 haze=mix(vec3(.32,.39,.46),vec3(.44,.48,.56),clamp((p.y+2.0)/50.0,0.0,1.0));
 	haze=mix(haze,vec3(.36,.41,.53),smoothstep(30.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
+	if(kind==0 && ground_sampling==3){ALBEDO=vec3(.32,.40,.27);}
 }

@@ -143,7 +143,7 @@ void fragment(){
 		// marks on top; no time-varying random noise.
 		c=mix(c,detail,weight);
 	}
-	if(motion_paint==3 && kind!=8 && kind!=10){
+	if(motion_paint==3 && d<62.0 && kind!=8 && kind!=10){
 		// Stable world-space footprints on terrain avoid sudden derivative
 		// changes when its material or texture projection switches.
 		float fp=footprint;

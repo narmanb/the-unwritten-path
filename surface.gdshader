@@ -22,6 +22,18 @@ vec3 ink(int material_id,vec2 uv,float lod){
 	if(material_id==6){return textureLod(paving_tex,uv,lod).rgb;}
 	return textureLod(grass_tex,uv,lod).rgb;
 }
+// All four fixed frequencies overlap continuously. No discrete octave
+// selection, moving UV scale, or hard camera-distance cutoff.
+vec4 grain_weights(float footprint){
+	float target=log2(clamp(3.6/max(footprint,.001),3.5,36.0));
+	vec4 delta=vec4(log2(3.5),3.0,log2(18.0),log2(36.0))-target;
+	vec4 w=exp2(-.65*delta*delta);
+	return w/dot(w,vec4(1.0));
+}
+vec3 grain_residual(int tile,vec2 uv){
+	vec3 mean=ink(tile,uv,3.0);
+	return clamp((ink(tile,uv,0.0)-mean)/max(mean,vec3(.12)),vec3(-.60),vec3(.60));
+}
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
@@ -72,7 +84,7 @@ void fragment() {
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
 	vec2 fp=abs(dFdx(art_uv))+abs(dFdy(art_uv));
 	float footprint=max(max(fp.x,fp.y)*64.0,.001);
-	if(near_detail && d<58.0){
+	if(near_detail && motion_paint!=3 && d<58.0){
 		float target=motion_paint>0?clamp(3.6/footprint,3.5,36.0):3.5;
 		float lo=target<8.0?3.5:(target<18.0?8.0:18.0);
 		float hi=target<8.0?8.0:(target<18.0?18.0:36.0);
@@ -84,6 +96,17 @@ void fragment() {
 		vec3 factor=clamp(detail/max(mean,vec3(.08)),vec3(.60),vec3(1.45));
 		float weight=motion_paint>0?.83*(1.0-smoothstep(9.0,58.0,d)):.68*(1.0-smoothstep(8.0,26.0,d));
 		col*=mix(vec3(1.0),factor,weight);
+	}
+	if(motion_paint==3){
+		float footprint_stable=footprint;
+		if(kind==0){footprint_stable=max(length(dFdx(p)),length(dFdy(p)))*64.0/4.5;}
+		vec4 w=grain_weights(footprint_stable);
+		vec3 g0=grain_residual(art_tile,art_uv*3.5+vec2(.27,.41));
+		vec3 g1=grain_residual(art_tile,art_uv*8.0+vec2(.61,.18));
+		vec3 g2=grain_residual(art_tile,art_uv*18.0+vec2(.16,.73));
+		vec3 g3=grain_residual(art_tile,art_uv*36.0+vec2(.42,.29));
+		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*min(1.65,inversesqrt(dot(w,w)));
+		col*=clamp(vec3(1.0)+grain*1.3*(1.0-smoothstep(7.0,62.0,d)),vec3(.55),vec3(1.45));
 	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0)),0.0,3.0);

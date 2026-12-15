@@ -22,8 +22,8 @@ var style_button: Button
 var effect_button: Button
 var effect_quad: MeshInstance3D
 var effect_material: ShaderMaterial
-var effect_mode := 3
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork"]
+var effect_mode := 4
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint"]
 const ART_EFFECT = preload("res://art_reconstruct.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
@@ -325,6 +325,7 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_style(style_mode)
+	world.set_near_detail(effect_mode == 5)
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -350,6 +351,7 @@ func _setup_art_effect() -> void:
 	effect_quad.position.z = -1.0
 
 func _apply_effect() -> void:
+	world.set_near_detail(effect_mode == 5)
 	effect_quad.visible = effect_mode != 0
 	if effect_mode != 0:
 		effect_material.set_shader_parameter("preset", effect_mode)

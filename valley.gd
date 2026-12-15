@@ -20,6 +20,10 @@ var old_sky: ImageTexture
 var sky_material: PanoramaSkyMaterial
 var painted_details: Node3D
 var style_mode := 0
+var scene_environment: Environment
+var flat_saved: Dictionary = {}
+var flat_materials: Dictionary = {}
+var scene_flat := false
 const CASTLE_BASE := 14.5
 var atlas: ImageTexture
 var classic_mode := false
@@ -123,6 +127,7 @@ func mat(mode: int, tint: Color) -> ShaderMaterial:
 
 func _environment() -> void:
 	var env := Environment.new()
+	scene_environment = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -566,3 +571,51 @@ func set_motion_paint(mode: int) -> void:
 func set_ground_sampling(mode: int) -> void:
 	for mat_ref in _active_solid_materials():
 		mat_ref.set_shader_parameter("ground_sampling", mode)
+
+# Full-world diagnostic. Temporarily override every visual mesh, including
+# instanced vegetation, mountain scenery, water and architectural details.
+# No mesh, transform, collision, camera, or visibility is modified.
+func _flat_material(key: int) -> StandardMaterial3D:
+	if flat_materials.has(key):
+		return flat_materials[key] as StandardMaterial3D
+	var colors: Array[Color] = [
+		Color(.31,.43,.29), Color(.20,.37,.26), Color(.46,.32,.22),
+		Color(.58,.56,.50), Color(.49,.60,.34), Color(.42,.46,.49),
+		Color(.28,.44,.32), Color(.55,.39,.24), Color(.44,.49,.60),
+		Color(.60,.35,.30), Color(.21,.21,.24), Color(.24,.42,.57)
+	]
+	var mat_ref := StandardMaterial3D.new()
+	mat_ref.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_ref.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_ref.albedo_color = colors[clampi(key,0,colors.size()-1)]
+	flat_materials[key] = mat_ref
+	return mat_ref
+
+func set_scene_flat(enabled: bool) -> void:
+	if scene_flat == enabled:
+		return
+	scene_flat = enabled
+	if enabled:
+		for item in find_children("*","GeometryInstance3D",true,false):
+			var node := item as GeometryInstance3D
+			if node == null:
+				continue
+			var previous := node.material_override
+			flat_saved[node] = previous
+			var key := 11
+			if previous is ShaderMaterial:
+				var value: Variant = (previous as ShaderMaterial).get_shader_parameter("kind")
+				if value != null:
+					key = int(value)
+			node.material_override = _flat_material(key)
+		scene_environment.background_mode = Environment.BG_COLOR
+		scene_environment.background_color = Color(.47,.53,.64)
+		scene_environment.fog_enabled = false
+	else:
+		for item in flat_saved:
+			var node := item as GeometryInstance3D
+			if is_instance_valid(node):
+				node.material_override = flat_saved[item] as Material
+		flat_saved.clear()
+		scene_environment.background_mode = Environment.BG_SKY
+		scene_environment.fog_enabled = true

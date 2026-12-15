@@ -3,6 +3,7 @@ render_mode diffuse_lambert, specular_disabled;
 uniform int kind = 0;
 uniform bool near_detail = false;
 uniform int motion_paint = 0;
+uniform int ground_sampling = 0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D grass_tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D dirt_tex : source_color, filter_nearest_mipmap, repeat_enable;
@@ -34,6 +35,22 @@ vec3 grain_residual(int tile,vec2 uv){
 	vec3 mean=ink(tile,uv,3.0);
 	return clamp((ink(tile,uv,0.0)-mean)/max(mean,vec3(.12)),vec3(-.60),vec3(.60));
 }
+vec3 terrain_sample(int tile,vec2 uv,float distance_m,vec3 raw_color){
+	if(kind!=0 || ground_sampling==0 || ground_sampling==3){return raw_color;}
+	vec2 dx=dFdx(uv),dy=dFdy(uv);
+	float ax=length(dx)*64.0,ay=length(dy)*64.0;
+	float major=max(ax,ay),minor=min(ax,ay);
+	float amount=smoothstep(.85,3.2,major);
+	if(ground_sampling==1){amount*=.78*(1.0-smoothstep(12.0,48.0,distance_m));}
+	if(amount<=.001){return raw_color;}
+	float lod=clamp(log2(max(1.0,max(minor,major*.42))),0.0,4.0);
+	float low=floor(lod),high=min(low+1.0,4.0);
+	float axis=smoothstep(-.20,.20,(ax-ay)/max(major,.001));
+	vec2 shift=mix(dy,dx,axis)*.26;
+	vec3 a=mix(ink(tile,uv-shift,low),ink(tile,uv-shift,high),fract(lod));
+	vec3 b=mix(ink(tile,uv+shift,low),ink(tile,uv+shift,high),fract(lod));
+	return mix(raw_color,(a+b)*.5,amount);
+}
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
@@ -44,12 +61,13 @@ void fragment() {
 	vec2 side = abs(n.x) > abs(n.z) ? p.zy : p.xy;
 	vec2 wall = abs(n.y) > 0.60 ? p.xz : side;
 	vec3 col;
+	float d=length(p-INV_VIEW_MATRIX[3].xyz);
 	int art_tile=0;
 	vec2 art_uv=p.xz/4.5;
 	if (kind == 0) {
 		vec2 uv = p.xz / 4.5;
-		vec3 grass = texture(grass_tex, uv).rgb;
-		vec3 dirt = texture(dirt_tex, uv).rgb;
+		vec3 grass = terrain_sample(0,uv,d,texture(grass_tex,uv).rgb);
+		vec3 dirt = terrain_sample(1,uv,d,texture(dirt_tex,uv).rgb);
 		float patch = texture(grass_tex, p.xz / 21.0 + vec2(0.31, 0.17)).r;
 		float path = abs(p.x - mix(17.0 + sin(p.z * 0.052) * 6.0,22.0,1.0-smoothstep(-46.0,-22.0,p.z)));
 		float bank = abs(p.x - (-15.0 + sin(p.z * 0.045) * 9.0));
@@ -58,10 +76,10 @@ void fragment() {
 		float shore = max(1.0 - smoothstep(4.8, 7.2, bank), 1.0 - smoothstep(18.5, 22.5, lake));
 		col = mix(grass * mix(0.78, 1.23, smoothstep(0.12, 0.37, patch)), dirt, max(road, shore));
 		float cliff = max(smoothstep(0.30, 0.68, 1.0 - abs(n.y)), smoothstep(15.5, 23.0, p.y));
-		col = mix(col, texture(rock_tex, wall / 4.0).rgb, cliff);
+		col = mix(col, terrain_sample(2,wall/4.0,d,texture(rock_tex,wall/4.0).rgb), cliff);
 		vec2 courtyard = abs(p.xz - vec2(22.0, -59.0));
 		float paved = (1.0 - step(13.4, courtyard.x)) * (1.0 - step(13.9, courtyard.y));
-		col = mix(col, texture(paving_tex, p.xz / 3.2).rgb, paved);
+		col = mix(col, terrain_sample(6,p.xz/3.2,d,texture(paving_tex,p.xz/3.2).rgb), paved);
 		if(max(road,shore)>.5){art_tile=1;}
 		if(cliff>.5){art_tile=2;art_uv=wall/4.0;}
 		if(paved>.5){art_tile=6;art_uv=p.xz/3.2;}
@@ -81,7 +99,6 @@ void fragment() {
 		art_tile=2;art_uv=wall/2.4;
 		col = texture(rock_tex, art_uv).rgb * COLOR.rgb;
 	}
-	float d=length(p-INV_VIEW_MATRIX[3].xyz);
 	vec2 fp=abs(dFdx(art_uv))+abs(dFdy(art_uv));
 	float footprint=max(max(fp.x,fp.y)*64.0,.001);
 	if(near_detail && motion_paint!=3 && d<58.0){
@@ -91,7 +108,7 @@ void fragment() {
 		float a=smoothstep(lo,hi,target);
 		vec2 u1=art_uv*lo+vec2(.27,.41);
 		vec2 u2=art_uv*hi+vec2(.27,.41);
-		vec3 detail=mix(ink(art_tile,u1,0.0),ink(art_tile,u2,0.0),a);
+		vec3 detail=mix(terrain_sample(art_tile,u1,d,ink(art_tile,u1,0.0)),terrain_sample(art_tile,u2,d,ink(art_tile,u2,0.0)),a);
 		vec3 mean=mix(ink(art_tile,u1,3.0),ink(art_tile,u2,3.0),a);
 		vec3 factor=clamp(detail/max(mean,vec3(.08)),vec3(.60),vec3(1.45));
 		float weight=motion_paint>0?.83*(1.0-smoothstep(9.0,58.0,d)):.68*(1.0-smoothstep(8.0,26.0,d));
@@ -117,4 +134,5 @@ void fragment() {
 	}
 	ALBEDO = clamp(col * tint.rgb, vec3(0.0), vec3(1.0));
 	ROUGHNESS = 1.0;
+	if(kind==0 && ground_sampling==3){ALBEDO=vec3(0.0);EMISSION=vec3(.32,.40,.27);}
 }

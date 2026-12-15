@@ -3,6 +3,8 @@ render_mode diffuse_lambert, specular_disabled;
 uniform int kind = 0;
 uniform bool near_detail = false;
 uniform int motion_paint = 0;
+// Derivatives are measured in source pixels; restore the final output footprint.
+uniform float output_footprint_scale = 1.0;
 uniform int ground_sampling = 0;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D grass_tex : source_color, filter_nearest_mipmap, repeat_enable;
@@ -100,7 +102,7 @@ void fragment() {
 		col = texture(rock_tex, art_uv).rgb * COLOR.rgb;
 	}
 	vec2 fp=abs(dFdx(art_uv))+abs(dFdy(art_uv));
-	float footprint=max(max(fp.x,fp.y)*64.0,.001);
+	float footprint=max((max(fp.x,fp.y)*64.0)*output_footprint_scale,.001);
 	if(near_detail && motion_paint!=3 && d<58.0){
 		float target=motion_paint>0?clamp(3.6/footprint,3.5,36.0):3.5;
 		float lo=target<8.0?3.5:(target<18.0?8.0:18.0);
@@ -116,7 +118,7 @@ void fragment() {
 	}
 	if(motion_paint==3 && d<62.0){
 		float footprint_stable=footprint;
-		if(kind==0){footprint_stable=max(length(dFdx(p)),length(dFdy(p)))*64.0/4.5;}
+		if(kind==0){footprint_stable=max(length(dFdx(p)),length(dFdy(p)))*64.0/4.5*output_footprint_scale;}
 		vec4 w=grain_weights(footprint_stable);
 		vec2 grain_uv0=art_uv*3.5+vec2(.27,.41);
 		vec3 grain_mean0=ink(art_tile,grain_uv0,3.0);

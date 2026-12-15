@@ -59,6 +59,37 @@ void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
 }
+// Fixed, continuous, aperiodic-ish warp: no frame or camera dependency.
+// Multiple oblique frequencies reduce repeating alignment cheaply.
+vec2 irregular_warp(vec2 q) {
+    vec2 a = vec2(
+        sin(dot(q, vec2(1.73, 0.91)) + 0.4),
+        sin(dot(q, vec2(-0.83, 1.49)) + 2.2)
+    );
+    vec2 b = vec2(
+        sin(dot(q, vec2(3.17, -2.11)) + 1.7),
+        sin(dot(q, vec2(2.39, 3.43)) + 0.8)
+    );
+    return a * 0.34 + b * 0.13;
+}
+
+vec2 rotate_grain(vec2 q, vec2 cs) {
+    return vec2(cs.x * q.x - cs.y * q.y,
+                cs.y * q.x + cs.x * q.y);
+}
+
+// q is the existing material coordinate. Warps use fixed frequencies.
+vec2 irregular_uv_a(vec2 q, vec2 w) {
+    return rotate_grain(q * 5.7, vec2(0.9781, 0.2079))
+           + w + vec2(0.27, 0.41);
+}
+
+vec2 irregular_uv_b(vec2 q, vec2 w) {
+    return rotate_grain(q * 13.3, vec2(0.7880, 0.6157))
+           + rotate_grain(w, vec2(0.7071, 0.7071)) * 1.3
+           + vec2(0.61, 0.18);
+}
+
 void fragment(){
 	vec3 p=wp;
 	vec3 n=normalize(wn);
@@ -200,6 +231,15 @@ void fragment(){
 		vec3 fine=mix(fine1,fine2,.32);
 		// Keep underlying color masses and original light/shadow.
 		c=mix(c,fine,.72);
+	}
+	if (motion_paint == 5 && kind != 10) {
+		vec2 w = irregular_warp(uv);
+		vec2 u1 = irregular_uv_a(uv, w);
+		vec2 u2 = irregular_uv_b(uv, w);
+		vec3 fine1 = pigment(tile, u1);
+		vec3 fine2 = pigment(tile, u2);
+		vec3 fine = mix(fine1, fine2, 0.32);
+		c = mix(c, fine, 0.72);
 	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,4.0);

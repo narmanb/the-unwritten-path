@@ -24,10 +24,10 @@ var effect_view: SubViewport
 var effect_screen: TextureRect
 var effect_material: ShaderMaterial
 var effect_mode := 6
-var sampling_mode := 1
+var sampling_mode := 0
 var sampling_button: Button
-const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test"]
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain"]
+const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test", "Scene flat"]
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
@@ -349,10 +349,11 @@ func _toggle_music() -> void:
 	music_button.text = "Music: off" if music.stream_paused else "Music: on"
 
 func _apply_style() -> void:
+	world.set_scene_flat(false)
 	world.set_style(style_mode)
 	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0)))
+	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -384,22 +385,25 @@ func _setup_art_effect() -> void:
 
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0)))
-	var canvas_enabled := (effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8
+	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
+	var canvas_enabled := sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8)
 	effect_material.set_shader_parameter("preset", effect_mode)
 	effect_material.set_shader_parameter("camera_pitch", pitch)
 	effect_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if canvas_enabled else SubViewport.UPDATE_DISABLED
 	screen.texture = effect_view.get_texture() if canvas_enabled else view.get_texture()
-	effect_button.text = "Art: %s" % EFFECT_NAMES[effect_mode]
+	effect_button.text = "Art: bypassed" if sampling_mode == 4 else "Art: %s" % EFFECT_NAMES[effect_mode]
 
 func _cycle_effect() -> void:
 	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
 	_apply_effect()
 
 func _apply_sampling() -> void:
-	world.set_ground_sampling(sampling_mode)
+	world.set_scene_flat(false)
+	world.set_ground_sampling(0 if sampling_mode == 4 else sampling_mode)
+	world.set_scene_flat(sampling_mode == 4)
 	sampling_button.text = "Ground: %s" % SAMPLING_NAMES[sampling_mode]
 
 func _cycle_sampling() -> void:
 	sampling_mode = (sampling_mode + 1) % SAMPLING_NAMES.size()
 	_apply_sampling()
+	_apply_effect()

@@ -27,6 +27,28 @@ vec4 region(vec3 c, vec3 a, vec3 b, vec3 k, float wa, float wb, float wk) {
 	float confidence = (wa+wb+wk)/3.0;
 	return vec4(avg,confidence*confidence/(0.006+variance));
 }
+// Reconstruct one fixed virtual pixel cell with four subpixel samples.
+ // The depth gate excludes samples across an occlusion edge.
+vec3 cell_paint(vec2 uv, float rows, vec3 center, float z) {
+	vec2 grid = vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0) * min(rows,VIEWPORT_SIZE.y);
+	vec2 p = (floor(uv*grid)+0.5)/grid;
+	vec2 quarter = 0.25/grid;
+	vec2 a_uv = p+vec2(-quarter.x,-quarter.y);
+	vec2 b_uv = p+vec2(quarter.x,-quarter.y);
+	vec2 c_uv = p+vec2(-quarter.x,quarter.y);
+	vec2 d_uv = p+quarter;
+	vec3 a = texture(scene_color,a_uv).rgb;
+	vec3 b = texture(scene_color,b_uv).rgb;
+	vec3 c = texture(scene_color,c_uv).rgb;
+	vec3 d = texture(scene_color,d_uv).rgb;
+	float wa = depth_weight(z,texture(scene_depth,a_uv).r,1.1);
+	float wb = depth_weight(z,texture(scene_depth,b_uv).r,1.1);
+	float wc = depth_weight(z,texture(scene_depth,c_uv).r,1.1);
+	float wd = depth_weight(z,texture(scene_depth,d_uv).r,1.1);
+	float total = wa+wb+wc+wd;
+	vec3 average = (a*wa+b*wb+c*wc+d*wd+center*0.0001)/(total+0.0001);
+	return mix(center,average,smoothstep(0.15,1.5,total));
+}
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 texel = 1.0/VIEWPORT_SIZE;
@@ -37,7 +59,7 @@ void fragment() {
 	float distance_m = abs(view_pos.z/max(abs(view_pos.w),0.000001));
 	float foreground = 1.0-smoothstep(6.0,55.0,distance_m);
 	bool strong = preset >= 2;
-	bool brush = preset == 3;
+	bool brush = preset >= 3;
 	// Keep the old presets for comparison. Brushwork uses a much larger
 	// footprint at walking distance, without smearing the far skyline.
 	float near_paint = 1.0-smoothstep(3.0,34.0,distance_m);
@@ -111,6 +133,26 @@ void fragment() {
 		painted *= clamp(target/max(lum,0.001),0.78,1.15);
 	} else {
 		painted += vec3((snapped-lum)*(strong?0.50:0.28)*support);
+	}
+	// Extra reconstruction only for near geometry. Blend between fixed
+	// grids, never slide a single grid's frequency with camera distance.
+	// At 30m the result is exactly the existing Brushwork calculation.
+	if (preset >= 4 && distance_m < 30.0) {
+		vec3 coarse = painted;
+		if (distance_m < 10.0) {
+			vec3 p72 = cell_paint(uv,72.0,center,z);
+			vec3 p96 = cell_paint(uv,96.0,center,z);
+			coarse = mix(p72,p96,smoothstep(3.0,10.0,distance_m));
+		} else if (distance_m < 19.0) {
+			vec3 p96 = cell_paint(uv,96.0,center,z);
+			vec3 p120 = cell_paint(uv,120.0,center,z);
+			coarse = mix(p96,p120,smoothstep(10.0,19.0,distance_m));
+		} else {
+			coarse = cell_paint(uv,120.0,center,z);
+		}
+		// Preserve a little of the base image, rather than hard posterization.
+		float blend = 0.88*(1.0-smoothstep(19.0,30.0,distance_m));
+		painted = mix(painted,coarse,blend);
 	}
 	ALBEDO = clamp(painted,vec3(0.0),vec3(1.0));
 	ALPHA = 1.0;

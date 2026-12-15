@@ -27,7 +27,9 @@ var effect_mode := 6
 var sampling_mode := 0
 var sampling_button: Button
 const SAMPLING_NAMES = ["Original", "Near", "Stable", "Flat test", "Scene flat"]
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain", "Irregular Grain"]
+const VISIBLE_EFFECT_IDS = [0, 5, 6, 10, 11]
+const VISIBLE_GROUND_IDS = [0, 3, 4]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
@@ -353,7 +355,7 @@ func _apply_style() -> void:
 	world.set_style(style_mode)
 	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
+	world.set_motion_paint(_material_motion_mode())
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -385,7 +387,7 @@ func _setup_art_effect() -> void:
 
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
+	world.set_motion_paint(_material_motion_mode())
 	var canvas_enabled := sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8)
 	effect_material.set_shader_parameter("preset", effect_mode)
 	effect_material.set_shader_parameter("camera_pitch", pitch)
@@ -393,8 +395,18 @@ func _apply_effect() -> void:
 	screen.texture = effect_view.get_texture() if canvas_enabled else view.get_texture()
 	effect_button.text = "Art: bypassed" if sampling_mode == 4 else "Art: %s" % EFFECT_NAMES[effect_mode]
 
+func _material_motion_mode() -> int:
+	match effect_mode:
+		6: return 1
+		7: return 2
+		9: return 3
+		10: return 4
+		11: return 5
+		_: return 0
+
 func _cycle_effect() -> void:
-	effect_mode = (effect_mode + 1) % EFFECT_NAMES.size()
+	var i := VISIBLE_EFFECT_IDS.find(effect_mode)
+	effect_mode = VISIBLE_EFFECT_IDS[(i + 1) % VISIBLE_EFFECT_IDS.size()]
 	_apply_effect()
 
 func _apply_sampling() -> void:
@@ -404,6 +416,7 @@ func _apply_sampling() -> void:
 	sampling_button.text = "Ground: %s" % SAMPLING_NAMES[sampling_mode]
 
 func _cycle_sampling() -> void:
-	sampling_mode = (sampling_mode + 1) % SAMPLING_NAMES.size()
+	var i := VISIBLE_GROUND_IDS.find(sampling_mode)
+	sampling_mode = VISIBLE_GROUND_IDS[(i + 1) % VISIBLE_GROUND_IDS.size()]
 	_apply_sampling()
 	_apply_effect()

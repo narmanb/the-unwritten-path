@@ -29,6 +29,30 @@ vec4 grain_weights(float footprint){
 vec3 grain_residual(float tile,vec2 uv){
 	return paint(tile,uv)-calm_paint(tile,uv,3.0);
 }
+// Filter only terrain minification, leaving the display's pixel grid intact.
+uniform int ground_sampling = 0;
+vec3 terrain_sample(float tile,vec2 uv,float distance_m){
+	vec3 raw_color=paint(tile,uv);
+	if(kind!=0 || ground_sampling==0 || ground_sampling==3){return raw_color;}
+	vec2 dx=dFdx(uv),dy=dFdy(uv);
+	float ax=length(dx)*64.0,ay=length(dy)*64.0;
+	float major=max(ax,ay),minor=min(ax,ay);
+	float amount=smoothstep(.85,3.2,major);
+	if(ground_sampling==1){
+		amount*=.78*(1.0-smoothstep(12.0,48.0,distance_m));
+	}
+	if(amount<=.001){return raw_color;}
+	// Continuous mip blending, independent of the project's nearest-mip flag.
+	// Two offset samples approximate the long axis of the pixel footprint.
+	float lod=clamp(log2(max(1.0,max(minor,major*.42))),0.0,4.0);
+	float low=floor(lod),high=min(low+1.0,4.0);
+	// Smoothly select the long direction to avoid a new abrupt axis switch.
+	float axis=smoothstep(-.20,.20,(ax-ay)/max(major,.001));
+	vec2 shift=mix(dy,dx,axis)*.26;
+	vec3 a=mix(calm_paint(tile,uv-shift,low),calm_paint(tile,uv-shift,high),fract(lod));
+	vec3 b=mix(calm_paint(tile,uv+shift,low),calm_paint(tile,uv+shift,high),fract(lod));
+	return mix(raw_color,(a+b)*.5,amount);
+}
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(MODEL_NORMAL_MATRIX*NORMAL);
@@ -81,10 +105,10 @@ void fragment(){
 		c=COLOR.rgb;
 	}
 	float d=length(p-INV_VIEW_MATRIX[3].xyz);
-	vec3 pigment=paint(t,uv);
+	vec3 pigment=terrain_sample(t,uv,d);
 	float footprint=max(max((abs(dFdx(uv))+abs(dFdy(uv))).x,(abs(dFdx(uv))+abs(dFdy(uv))).y)*64.0,.001);
 	if(near_detail && kind!=8){
-		vec3 fine=paint(t,uv*3.5+vec2(.27,.41));
+		vec3 fine=terrain_sample(t,uv*3.5+vec2(.27,.41),d);
 		pigment=mix(pigment,fine,.68*(1.0-smoothstep(8.0,26.0,d)));
 	}
 	if((motion_paint==1 || motion_paint==2) && d<58.0 && kind!=8){
@@ -92,7 +116,7 @@ void fragment(){
 		float low=target<8.0?3.5:(target<18.0?8.0:18.0);
 		float high=target<8.0?8.0:(target<18.0?18.0:36.0);
 		float blend=smoothstep(low,high,target);
-		vec3 fine=mix(paint(t,uv*low+vec2(.27,.41)),paint(t,uv*high+vec2(.27,.41)),blend);
+		vec3 fine=mix(terrain_sample(t,uv*low+vec2(.27,.41),d),terrain_sample(t,uv*high+vec2(.27,.41),d),blend);
 		vec3 mean=mix(calm_paint(t,uv*low+vec2(.27,.41),3.0),calm_paint(t,uv*high+vec2(.27,.41),3.0),blend);
 		vec3 base_mean=calm_paint(t,uv,3.0);
 		vec3 weights=vec3(.2126,.7152,.0722);
@@ -103,10 +127,10 @@ void fragment(){
 		float fp=footprint;
 		if(kind==0){fp=max(length(dFdx(p)),length(dFdy(p)))*64.0/(t==7.0?3.2:5.0);}
 		vec4 w=grain_weights(fp);
-		vec3 g0=grain_residual(t,uv*3.5+vec2(.27,.41));
-		vec3 g1=grain_residual(t,uv*8.0+vec2(.61,.18));
-		vec3 g2=grain_residual(t,uv*18.0+vec2(.16,.73));
-		vec3 g3=grain_residual(t,uv*36.0+vec2(.42,.29));
+		vec3 g0=(terrain_sample(t,uv*3.5+vec2(.27,.41),d)-calm_paint(t,uv*3.5+vec2(.27,.41),3.0));
+		vec3 g1=(terrain_sample(t,uv*8.0+vec2(.61,.18),d)-calm_paint(t,uv*8.0+vec2(.61,.18),3.0));
+		vec3 g2=(terrain_sample(t,uv*18.0+vec2(.16,.73),d)-calm_paint(t,uv*18.0+vec2(.16,.73),3.0));
+		vec3 g3=(terrain_sample(t,uv*36.0+vec2(.42,.29),d)-calm_paint(t,uv*36.0+vec2(.42,.29),3.0));
 		vec3 grain=(g0*w.x+g1*w.y+g2*w.z+g3*w.w)*min(1.65,inversesqrt(dot(w,w)));
 		vec3 mean=calm_paint(t,uv,3.0);
 		vec3 layered=mean+(pigment-mean)*.38+grain*1.45;
@@ -122,4 +146,5 @@ void fragment(){
 	// Only the distance gets cooler; the existing foreground colors stay intact.
 	haze=mix(haze,vec3(.43,.49,.56),smoothstep(38.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));
+	if(kind==0 && ground_sampling==3){ALBEDO=vec3(.32,.40,.27);}
 }

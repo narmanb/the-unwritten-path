@@ -445,9 +445,9 @@ func set_style(mode: int) -> void:
 		mat_ref.shader = PAINTER_SHADER if painted else CLASSIC_SHADER
 		mat_ref.set_shader_parameter("atlas", painted_atlas if painted else atlas)
 		mat_ref.set_shader_parameter("kind", int(key))
+		mat_ref.set_shader_parameter("smooth_atlas", painted_atlas if painted else atlas)
 		if painted:
 			mat_ref.set_shader_parameter("canopy", canopy_tex)
-			mat_ref.set_shader_parameter("smooth_atlas", painted_atlas)
 	classic_water.shader = PAINTER_WATER if painted else CLASSIC_WATER
 	classic_water.set_shader_parameter("atlas", painted_atlas if painted else atlas)
 	for entry in swaps:
@@ -545,16 +545,19 @@ func update_painted_lod(eye: Vector3) -> void:
 			mi.multimesh.mesh = selected
 
 # Experimental close-range pigment detail, independent of the world style.
+func _active_solid_materials() -> Array[ShaderMaterial]:
+	var active: Array[ShaderMaterial] = []
+	if style_mode == 2:
+		active.assign([terrain_mat,leaf_mat,trunk_mat,stone_mat,wood_mat,grass_mat,rock_mat])
+	else:
+		for key in classic_materials:
+			active.append(classic_materials[key] as ShaderMaterial)
+	return active
+
 func set_near_detail(enabled: bool) -> void:
-	if style_mode != 0:
-		return
-	for key in classic_materials:
-		var mat_ref := classic_materials[key] as ShaderMaterial
+	for mat_ref in _active_solid_materials():
 		mat_ref.set_shader_parameter("near_detail", enabled)
 
 func set_motion_paint(mode: int) -> void:
-	if style_mode != 0:
-		return
-	for key in classic_materials:
-		var mat_ref := classic_materials[key] as ShaderMaterial
+	for mat_ref in _active_solid_materials():
 		mat_ref.set_shader_parameter("motion_paint", mode)

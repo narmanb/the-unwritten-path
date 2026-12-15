@@ -190,6 +190,17 @@ void fragment(){
 		float amount=.92*(1.0-smoothstep(7.0,62.0,d));
 		c=mix(c,clamp(layered,vec3(0.0),vec3(1.0)),amount);
 	}
+	// Fixed Grain: stable UV frequencies and constant weights everywhere.
+	// No camera distance, projected footprint, mip selection or octave swaps.
+	if(motion_paint==4 && kind!=10){
+		vec2 u1=uv*5.7+vec2(.27,.41);
+		vec2 u2=vec2(uv.x*.86-uv.y*.51,uv.x*.51+uv.y*.86)*13.3+vec2(.61,.18);
+		vec3 fine1=pigment(tile,u1);
+		vec3 fine2=pigment(tile,u2);
+		vec3 fine=mix(fine1,fine2,.32);
+		// Keep underlying color masses and original light/shadow.
+		c=mix(c,fine,.72);
+	}
 	if(motion_paint==2 && d>26.0){
 		float lod=clamp(log2(max(footprint,1.0))+.25,0.0,4.0);
 		vec3 base_filtered=calm_pigment(tile,uv,lod);

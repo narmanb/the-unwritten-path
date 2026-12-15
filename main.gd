@@ -23,8 +23,8 @@ var effect_button: Button
 var effect_view: SubViewport
 var effect_screen: TextureRect
 var effect_material: ShaderMaterial
-var effect_mode := 5
-const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check"]
+var effect_mode := 9
+const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
 const STYLE_NAMES = ["Painted", "Classic", "Modern"]
@@ -330,8 +330,8 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_style(style_mode)
-	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))
+	world.set_near_detail((effect_mode >= 5 and effect_mode <= 7) or effect_mode == 9)
+	world.set_motion_paint(3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0)))
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
@@ -362,8 +362,8 @@ func _setup_art_effect() -> void:
 	effect_screen.material = effect_material
 
 func _apply_effect() -> void:
-	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
-	world.set_motion_paint(1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))
+	world.set_near_detail((effect_mode >= 5 and effect_mode <= 7) or effect_mode == 9)
+	world.set_motion_paint(3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0)))
 	var canvas_enabled := (effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8
 	effect_material.set_shader_parameter("preset", effect_mode)
 	effect_material.set_shader_parameter("camera_pitch", pitch)

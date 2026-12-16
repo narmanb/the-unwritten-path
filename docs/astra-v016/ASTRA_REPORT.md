@@ -39,7 +39,8 @@ Owner's phone test of Even (0.16.0): "Definitely better, it's still there but I 
 The owner's Even video measures about half the stripe strength of the earlier Native video (§8.1). The residual
 is partly caused by Even's own offset pattern; Even 2 removes that cause (§8.2–8.4). Even 2 is **not verified on
 the device**. Camera: Smooth (0.16.2, §9) targets the other half of the mechanism: the 60 Hz step shown twice on
-a 120 Hz screen. It is also not verified on the device.
+a 120 Hz screen. The owner's phone video of 0.16.2 (§10) shows it drawing a new picture every frame. Native
+then has one broad calm band instead of three, and Even or Even 2 with Smooth shows none.
 
 ## 2. Method
 
@@ -204,7 +205,8 @@ simply open the normal app. The Astra build installs alongside it and does not r
 * The 60 Hz physics step shown at 120 Hz (each position twice) is part of the mechanism. Camera: Smooth (§9)
   addresses it without touching gameplay physics, at the cost of up to one physics step of view lag. On a
   60 Hz screen Smooth only adds that lag.
-* Camera: Smooth is verified in engine tests and desktop captures only. Android frame pacing is not verified.
+* Camera: Smooth was checked in one owner phone recording (§10). Its frame pacing looked even there (0–5% repeated
+  pictures while walking), but no other device was tested.
 
 ## 7. Owner phone test (no tools needed)
 
@@ -385,5 +387,51 @@ On the flat lab plane, the flow-locked measure of §8.2 is unreliable when the f
 which is most of the screen with Smooth. It is not used for this comparison.
 
 **Costs and risks.** The camera lags by up to one physics step. The view moves more smoothly, which changes the
-feel of motion even with Native textures. The GPU renders the same number of frames as before. It is not verified
-on Android, where uneven frame pacing could make the interpolation less even than in the fixed-rate test.
+feel of motion even with Native textures. The GPU renders the same number of frames as before. On the owner's
+phone, frame pacing with Smooth looked even (§10). Other devices are untested.
+
+## 10. Owner's phone video of 0.16.2 (Camera: Smooth)
+
+The owner recorded a 21.5 s screen recording on the phone. It is 2340×1080 at about 120 fps; the recorder's
+frame interval varies between 7 and 9.5 ms. Painted / Close Grain / Ground Original / 180p throughout, with
+the settings changing as follows (read from the HUD):
+
+| time | Motion | Camera |
+|---|---|---|
+| 0–7.0 s | Native | Smooth |
+| 7.0–10.2 s | Native | Standard |
+| 10.2–12.9 s | Native | Smooth |
+| 12.9–18.1 s | Even | Smooth |
+| 18.1–21.5 s | Even 2 | Smooth |
+
+**Smooth works on the device.** The video was reduced to 180p and compared frame by frame. With Standard,
+frames alternate between a full step (mean difference about 36) and a repeated picture. With Smooth, every frame
+changes by about 15–16. While walking with Smooth, the share of repeated pictures was:
+
+* 0–0.2% with Native;
+* 1.6% with Even;
+* 4.7% with Even 2. That stretch includes turning and stops, and some repeats may come from the recorder's
+  timing.
+
+**Bands.** Each row was scored with `best_shift_map` over the path columns (152–242) at the
+compressed-video threshold 0.07, taking only frames with a new picture. Lower values = calmer.
+"Wobble" is the standard deviation of the profile around a 25-row moving average, for rows 112–166.
+
+| walking stretch | row 112 | 124 | 136 | 145 | 151 | 160 | 166 | wobble | calm bands |
+|---|---|---|---|---|---|---|---|---|---|
+| Native + Standard (7.3–8.4 s) | .59 | .26 | .48 | .17 | .33 | .21 | .37 | **.097** | three (rows ≈124, 145, 160) |
+| Native + Smooth (2.9–6.8 s) | .55 | .55 | .43 | .27 | .28 | .35 | .38 | **.027** | one broad band (rows ≈142–151) |
+| Even + Smooth (15.6–17.4 s) | .44 | .43 | .38 | .34 | .32 | .26 | .27 | **.011** | none; gradual fall toward the bottom |
+| Even 2 + Smooth (20.6–21.4 s) | .47 | .50 | .49 | .47 | .47 | .39 | .35 | **.011** | none; level to row ≈150, then a gradual fall |
+
+`evidence/owner-video-smooth-camera-kymograph.png` plots the whole recording as rows (down) against time
+(across). The three dark calm stripes of Native + Standard and the single broad one of Native + Smooth are
+plainly visible. The walking parts with Even and Even 2 show none.
+
+This matches §9. Smooth turns Native's three calm bands into one, and Even or Even 2 then removes the remaining
+one. What is left with Even / Even 2 + Smooth is a gradual calming toward the bottom of the screen, where texture
+layers are magnified and deliberately left crisp. It is a gradient, not a band. Even 2 stays level further down
+the screen than Even.
+
+Limits: the stretches are at different places on the trail, at different speeds, and of different lengths. The
+Even 2 stretch is under one second and includes turning before it. Owner's visual judgement: not yet received.

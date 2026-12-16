@@ -2,7 +2,10 @@
 
 Branch `experimental/v018-voxel-paint`, started from the Van Gogh test at 0.17.1 (`6029dbe`). `main` and
 every other branch are unchanged. APK: package `com.narmanb.unwrittenpath.exp.voxel`, label
-"Unwritten Path - Voxel Paint Test", 0.18.0 (22). It installs beside the main game and the other tests.
+"Unwritten Path - Voxel Paint Test", 0.18.1 (23).
+0.18.0 (22) was built but left `trees.txt` and `dabs_index.txt` out of the APK (plain text files are not
+exported unless listed), so its trees would not load on a phone. 0.18.1 exports them and the build now
+fails if any map file is missing from the APK. It installs beside the main game and the other tests.
 
 The app starts straight into the prototype (`res://voxel/voxel_main.tscn`). The old world's code is still
 in the project (its tests still run in CI) but this app does not show it.

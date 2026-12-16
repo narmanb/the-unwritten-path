@@ -177,3 +177,38 @@ given as fully on up to / gone by, in metres):
 | Boldest | 12 / 35 | 5 / 14 |
 
 ![Near strengths](voxel-0186-near-levels.png)
+
+## 0.18.7: Far button, Smooth and Area buttons
+
+Owner request: a second button for the distance, and other ways to smooth the
+whole screen or parts of it.
+
+**Far** (F6, next to Near, shown with Even+Near) changes the distance on top
+of Even (metres: fully on by / starts at):
+
+| Far | Effect |
+| --- | --- |
+| Even (default, = 0.18.6) | 2x2 soft blocks everywhere |
+| Sharper | 2x2 blocks fade out from 25 to 60 m (distance at render resolution) |
+| Soft | 3x3 blocks fade in from 40 to 90 m |
+| Softer | 3x3 blocks fade in from 18 to 45 m |
+| Hazy | Softer, plus 4x4 blocks from 45 to 100 m |
+
+**Smooth** (F7) runs after the soft blocks, at render resolution
+(`voxel/smooth.gdshader`, drawn through a second view of the same size; off
+costs nothing):
+
+- Soft: edge-keeping 3x3 blur (alike neighbours averaged, strong edges kept).
+- Strong: the same over 5x5.
+- Paint: oil-paint (Kuwahara) filter, four 3x3 corners, calmest wins.
+
+**Area** (F8, shown while smoothing): All, Sky, Far (from about 15-40 m and the
+sky), Near (to about 6-16 m). Areas are found from where the ground would be on
+screen (camera pitch and field of view), not from depth, so a tall nearby tree
+counts as the ground below it.
+
+Buttons are a 4x2 grid (each at least 70 px, 10.5% of screen height).
+
+![Far settings](voxel-0187-far-levels.png)
+
+![Smooth and Area](voxel-0187-smooth.png)

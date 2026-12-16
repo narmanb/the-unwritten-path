@@ -37,6 +37,8 @@ func _process(_delta: float) -> bool:
 		main.set_process(false)
 		main.set_soft_mode(int(arg("soft", "3")))
 		main.set_near_level(int(arg("near", "1")))
+		main.set_far_level(int(arg("far", "0")))
+		main.set_smooth(int(arg("smooth", "0")), int(arg("area", "0")))
 		for k in ["graze_columns", "graze_color"]:
 			if args.has(k):
 				main.world.terrain_material.set_shader_parameter(k, float(args[k]))
@@ -48,7 +50,7 @@ func _process(_delta: float) -> bool:
 	if frame >= warm:
 		var i := frame - warm
 		if i > 0:
-			main.view.get_texture().get_image().save_png("%s/f%03d.png" % [arg("out", "/tmp/voxel"), i - 1])
+			main.screen.texture.get_image().save_png("%s/f%03d.png" % [arg("out", "/tmp/voxel"), i - 1])
 		if i >= total:
 			print("VOXEL capture done ", total)
 			quit()

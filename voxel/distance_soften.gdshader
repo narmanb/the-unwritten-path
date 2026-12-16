@@ -18,6 +18,11 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
 uniform int mode = 4;
 uniform vec2 near3 = vec2(5.0, 14.0);
 uniform vec2 near4 = vec2(0.0, 0.0);
+// Even+Near distance (Far button): far2 = 2x2 blocks fade out (start, end;
+// end 0 = keep everywhere), far3/far4 = bigger blocks fade in (end 0 = off).
+uniform vec2 far2 = vec2(0.0, 0.0);
+uniform vec2 far3 = vec2(0.0, 0.0);
+uniform vec2 far4 = vec2(0.0, 0.0);
 uniform float softness = 0.85;   // 0 = crisp blocks, 1 = averaged blocks
 uniform float sky_dist = 52.0;   // the sky counts as this far away
 
@@ -46,9 +51,11 @@ void fragment() {
 		w2 = 1.0;
 		w3 = 0.0;
 	} else if (mode == 4) {
-		w2 = 1.0;
+		w2 = far2.y > 0.0 ? 1.0 - smoothstep(far2.x, far2.y, dist) : 1.0;
 		w3 = 1.0 - smoothstep(near3.x, near3.y, dist);
 		if (near4.y > 0.0) w4 = 1.0 - smoothstep(near4.x, near4.y, dist);
+		if (far3.y > 0.0) w3 = max(w3, smoothstep(far3.x, far3.y, dist));
+		if (far4.y > 0.0) w4 = max(w4, smoothstep(far4.x, far4.y, dist));
 	} else {
 		w2 = smoothstep(7.0, 26.0, dist);
 		w3 = smoothstep(45.0, 90.0, dist);

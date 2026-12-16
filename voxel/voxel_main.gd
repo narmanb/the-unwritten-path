@@ -33,6 +33,25 @@ const NEAR_LEVELS := [
 ]
 var near_level := 1
 var near_button: Button
+# Even+Near distance: name, 2x2 fade-out, 3x3 fade-in, 4x4 fade-in (metres).
+const FAR_LEVELS := [
+	["Even", Vector2.ZERO, Vector2.ZERO, Vector2.ZERO],
+	["Sharper", Vector2(25, 60), Vector2.ZERO, Vector2.ZERO],
+	["Soft", Vector2.ZERO, Vector2(40, 90), Vector2.ZERO],
+	["Softer", Vector2.ZERO, Vector2(18, 45), Vector2.ZERO],
+	["Hazy", Vector2.ZERO, Vector2(18, 45), Vector2(45, 100)],
+]
+var far_level := 0
+var far_button: Button
+const SMOOTH_SHADER = preload("res://voxel/smooth.gdshader")
+const SMOOTH_NAMES := ["Off", "Soft", "Paint", "Strong"]
+const AREA_NAMES := ["All", "Sky", "Far", "Near"]
+var smooth_style := 0
+var smooth_area := 0
+var smooth_button: Button
+var area_button: Button
+var smooth_view: SubViewport
+var smooth_rect: TextureRect
 var ground_button: Button
 var steady_ground := true
 var music: AudioStreamPlayer
@@ -55,6 +74,22 @@ func _ready() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.size = Vector2i(390, 180)
 	add_child(view)
+	# Optional smoothing at render resolution: the world view drawn through
+	# the smoothing shader into a second view of the same size.
+	smooth_view = SubViewport.new()
+	smooth_view.disable_3d = true
+	smooth_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	smooth_view.size = view.size
+	add_child(smooth_view)
+	smooth_rect = TextureRect.new()
+	smooth_rect.texture = view.get_texture()
+	smooth_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	smooth_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	smooth_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var smooth_material := ShaderMaterial.new()
+	smooth_material.shader = SMOOTH_SHADER
+	smooth_rect.material = smooth_material
+	smooth_view.add_child(smooth_rect)
 	screen = TextureRect.new()
 	screen.texture = view.get_texture()
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -89,6 +124,8 @@ func _ready() -> void:
 	set_steady_ground(true)
 	set_soft_mode(soft_mode)
 	set_near_level(near_level)
+	set_far_level(far_level)
+	set_smooth(smooth_style, smooth_area)
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -103,6 +140,8 @@ func reset_position() -> void:
 
 func _place_camera() -> void:
 	camera.global_transform = Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), Vector3(pos.x, eye_y, pos.z))
+	if smooth_rect != null:
+		(smooth_rect.material as ShaderMaterial).set_shader_parameter("camera_pitch", pitch)
 
 func _button(text: String) -> Button:
 	var b := Button.new()
@@ -133,6 +172,12 @@ func _build_hud() -> void:
 	distance_button.pressed.connect(_toggle_distance)
 	near_button = _button("Near: Medium")
 	near_button.pressed.connect(_cycle_near)
+	far_button = _button("Far: Even")
+	far_button.pressed.connect(_cycle_far)
+	smooth_button = _button("Smooth: Off")
+	smooth_button.pressed.connect(_cycle_smooth)
+	area_button = _button("Area: All")
+	area_button.pressed.connect(_cycle_area)
 	ground_button = _button("Ground: steady")
 	ground_button.pressed.connect(_toggle_ground)
 	var reticle := Label.new()
@@ -151,6 +196,10 @@ func _resize() -> void:
 	var sz := get_viewport().get_visible_rect().size
 	var h: int = heights[quality_index]
 	view.size = Vector2i(maxi(1, roundi(h * sz.x / maxf(1.0, sz.y))), h)
+	smooth_view.size = view.size
+	smooth_rect.position = Vector2.ZERO
+	smooth_rect.size = Vector2(view.size)
+	(smooth_rect.material as ShaderMaterial).set_shader_parameter("vertical_fov", deg_to_rad(camera.fov))
 	world.set_pixel_angle(camera.fov, h)
 	var margin_x := maxf(32.0, sz.x * 0.025)
 	var margin_y := maxf(20.0, sz.y * 0.03)
@@ -163,11 +212,12 @@ func _resize() -> void:
 			margin_y = maxf(margin_y, float(safe.position.y) * sz.y / float(window_size.y) + 12.0)
 	# Four big buttons in a 2x2 grid in the top-right corner.
 	var bw := maxf(230.0, sz.y * 0.30)
-	var bh := maxf(78.0, sz.y * 0.115)
+	var bh := maxf(70.0, sz.y * 0.105)
 	var gap := maxf(10.0, sz.y * 0.012)
 	# The Near button sits under Soft and shows only with Even+Near.
-	var grid := [[distance_button, quality], [near_button, ground_button], [null, music_button]]
-	for row in range(3):
+	# Near and Far show only with Even+Near; Area only while smoothing.
+	var grid := [[distance_button, quality], [near_button, far_button], [smooth_button, area_button], [ground_button, music_button]]
+	for row in range(4):
 		for col in range(2):
 			var b: Button = grid[row][col]
 			if b == null:
@@ -198,6 +248,15 @@ func _input(event: InputEvent) -> void:
 		elif near_button.visible and near_button.get_global_rect().has_point(event.position):
 			_cycle_near()
 			get_viewport().set_input_as_handled()
+		elif far_button.visible and far_button.get_global_rect().has_point(event.position):
+			_cycle_far()
+			get_viewport().set_input_as_handled()
+		elif smooth_button.get_global_rect().has_point(event.position):
+			_cycle_smooth()
+			get_viewport().set_input_as_handled()
+		elif area_button.visible and area_button.get_global_rect().has_point(event.position):
+			_cycle_area()
+			get_viewport().set_input_as_handled()
 		elif ground_button.get_global_rect().has_point(event.position):
 			_toggle_ground()
 			get_viewport().set_input_as_handled()
@@ -217,6 +276,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_distance()
 		if event.keycode == KEY_F5 and near_button.visible:
 			_cycle_near()
+		if event.keycode == KEY_F6 and far_button.visible:
+			_cycle_far()
+		if event.keycode == KEY_F7:
+			_cycle_smooth()
+		if event.keycode == KEY_F8 and area_button.visible:
+			_cycle_area()
 		if event.keycode == KEY_F4:
 			_toggle_ground()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -326,6 +391,7 @@ func set_soft_mode(m: int) -> void:
 		(soften.material_override as ShaderMaterial).set_shader_parameter("mode", SOFT_SHADER_MODES[m])
 	distance_button.text = "Soft: " + SOFT_NAMES[m]
 	near_button.visible = m == 3
+	far_button.visible = m == 3
 
 func set_near_level(n: int) -> void:
 	near_level = n
@@ -333,6 +399,38 @@ func set_near_level(n: int) -> void:
 	mat.set_shader_parameter("near3", NEAR_LEVELS[n][1])
 	mat.set_shader_parameter("near4", NEAR_LEVELS[n][2])
 	near_button.text = "Near: " + NEAR_LEVELS[n][0]
+
+func set_far_level(n: int) -> void:
+	far_level = n
+	var mat := soften.material_override as ShaderMaterial
+	mat.set_shader_parameter("far2", FAR_LEVELS[n][1])
+	mat.set_shader_parameter("far3", FAR_LEVELS[n][2])
+	mat.set_shader_parameter("far4", FAR_LEVELS[n][3])
+	far_button.text = "Far: " + FAR_LEVELS[n][0]
+
+func _cycle_far() -> void:
+	set_far_level((far_level + 1) % FAR_LEVELS.size())
+
+# Smoothing: 0 off, 1 soft (edge-keeping blur), 2 paint (oil-paint filter),
+# 3 strong (wider blur).
+func set_smooth(style: int, area: int) -> void:
+	smooth_style = style
+	smooth_area = area
+	var on := style != 0
+	smooth_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	screen.texture = smooth_view.get_texture() if on else view.get_texture()
+	var mat := smooth_rect.material as ShaderMaterial
+	mat.set_shader_parameter("style", style)
+	mat.set_shader_parameter("area", area)
+	smooth_button.text = "Smooth: " + SMOOTH_NAMES[style]
+	area_button.text = "Area: " + AREA_NAMES[area]
+	area_button.visible = on
+
+func _cycle_smooth() -> void:
+	set_smooth((smooth_style + 1) % SMOOTH_NAMES.size(), smooth_area)
+
+func _cycle_area() -> void:
+	set_smooth(smooth_style, (smooth_area + 1) % AREA_NAMES.size())
 
 func _cycle_near() -> void:
 	set_near_level((near_level + 1) % NEAR_LEVELS.size())

@@ -35,6 +35,7 @@ func _process(_delta: float) -> bool:
 		main.quality_index = main.heights.find(int(arg("height", "180")))
 		main._resize()
 		main.set_process(false)
+		main.set_distance_soft(arg("soft", "1") == "1")
 		if arg("debug_sides", "0") == "1":
 			main.world.terrain_material.set_shader_parameter("debug_sides", true)
 		DirAccess.make_dir_recursive_absolute(arg("out", "/tmp/voxel"))

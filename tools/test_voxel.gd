@@ -62,11 +62,23 @@ func _run() -> void:
 		main.step(Vector2(0, -1), false, 1.0 / 120.0)
 	check(main.pos.y < w.max_height - 5.0, "cannot climb onto the rim (%.1f m)" % main.pos.y)
 	check(absf(main.pos.x) < 118.0 and absf(main.pos.z) < 118.0, "stays inside the valley")
-	# Quality change updates the strokes' minimum size.
-	var before: float = w.dab_material.get_shader_parameter("pixel_angle")
+	# Default is the low 240p picture with distance softening on.
+	check(main.heights[main.quality_index] == 240, "default quality 240p")
+	check(main.soften.visible and main.soften_on, "distance softening on by default")
+	main.set_distance_soft(false)
+	check(not main.soften.visible and main.distance_button.text == "Distance: sharp", "distance softening can be switched off")
+	main.set_distance_soft(true)
+	# Quality changes the pixel size but not the world's column or stroke
+	# sizes (those never get finer than at 180p), so mountains match at every
+	# quality setting.
+	var before: float = w.terrain_material.get_shader_parameter("pixel_angle")
+	var lod_before: float = w.terrain_material.get_shader_parameter("lod_pixel_angle")
 	main._cycle_quality()
-	var after: float = w.dab_material.get_shader_parameter("pixel_angle")
+	var after: float = w.terrain_material.get_shader_parameter("pixel_angle")
+	var lod_after: float = w.terrain_material.get_shader_parameter("lod_pixel_angle")
 	check(after < before, "higher quality, smaller pixel angle")
+	check(is_equal_approx(lod_before, lod_after), "column size the same at 240p and 270p")
+	check(is_equal_approx(w.dab_material.get_shader_parameter("pixel_angle"), lod_after), "strokes use the same size rule")
 	if failures.is_empty():
 		print("Voxel checks PASSED")
 	else:

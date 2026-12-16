@@ -17,8 +17,8 @@ jobs:
     env:
       APK: build/the-unwritten-path-voxel-v018.apk
       EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.voxel
-      EXPECTED_VERSION_CODE: '23'
-      EXPECTED_VERSION_NAME: '0.18.1'
+      EXPECTED_VERSION_CODE: '24'
+      EXPECTED_VERSION_NAME: '0.18.2'
     steps:
       - uses: actions/checkout@v4
       - name: Configure Godot
@@ -137,8 +137,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Experimental v0.18 - Voxel Paint prototype
           body: |
-            Separately installable prototype ("Unwritten Path - Voxel Paint Test", com.narmanb.unwrittenpath.exp.voxel, 0.18.1).
+            Separately installable prototype ("Unwritten Path - Voxel Paint Test", com.narmanb.unwrittenpath.exp.voxel, 0.18.2).
             A world with no terrain or tree models: painted voxel-column ground drawn by a per-pixel ray pass, and trees built from 3D clouds of brush-stroke dabs, under the Van Gogh stroke sky.
+            0.18.2: the world looks the same at every Quality (the far mountains no longer vanish at high Quality); default 240p; near ground and trees sharp, distance in soft pixel blocks (Distance button switches it off).
             Walk with the same controls as the game. See docs/voxel-v018/VOXEL_PAINT.md on the experimental branch.
             Not a production build; main is unchanged.
           prerelease: true

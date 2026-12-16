@@ -59,3 +59,36 @@ quality change updates the stroke size. The Astra, Van Gogh and smooth camera ch
 - Startup loads about 19 MB of maps and dabs.
 - No castle, buildings, grass tufts or water movement yet; the old world's Art/Style buttons are not in
   this prototype.
+
+## 0.18.2: same world at every Quality, soft distance
+
+Owner feedback on 0.18.1 (phone screenshots from one spot at 144p, 480p, 540p
+and 720p): the mountains changed with the Quality setting; the low-resolution
+look was preferred, ideally with the near ground clearer than the distance.
+
+- **Mountains changing with Quality (bug, fixed).** The terrain pass picked
+  column size from the screen pixel size, so at high Quality rays walked many
+  more small columns and ran out of steps (420) before the far rim: the far
+  mountains turned into sky. Column size (and the trees' minimum stroke size)
+  now never gets finer than at 180p (`lod_pixel_angle`), and the step budget is
+  520. Reproduced here at the owner's spot (-7, -11): before, 720p lost the
+  mountains; after, 144p, 180p and 720p show the same ridges.
+- **No more column walls at fixed distances.** Switching to coarser columns
+  now waits until the ray is above the coarser column, so no ring of column
+  sides appears where the size changes.
+- **Distance softening** (`voxel/distance_soften.gdshader`, new). A full-screen
+  pass after the world reads the real scene depth: up to 7 m the picture is the
+  full render; from 7 to 26 m it fades into soft 2x2 pixel blocks, and from 45
+  to 90 m into 3x3 blocks; the sky counts as 52 m away. Only far pixels feed a
+  block, so a near tree against far hills keeps a clean edge. A **Distance**
+  button (F3) switches it between soft and sharp.
+- **Default Quality 240p** (was 180p): with softening on, the near ground is
+  240p, the middle distance about 120p, the far distance about 80p.
+
+Walking check (trail start, 30 frames, 0.068 m apart, `best_shift_map`; same
+capture for each): row stripes 0.0065 (240p sharp) and 0.0077 (240p soft),
+against 0.0100 for 180p sharp; no bands. The far area changes more per frame
+with softening (0.46 vs 0.36 of the far band), as any low-resolution picture
+does when it moves. Phone speed of the extra pass is unmeasured.
+
+![0.18.2 comparison](voxel-0182-distance.png)

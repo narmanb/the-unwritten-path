@@ -14,6 +14,10 @@ uniform float cell = 0.25;          // voxel column size (height map)
 uniform float color_texel = 0.125;  // painted colour map cell size
 uniform float max_height = 52.0;
 uniform float pixel_angle = 0.0075; // radians per screen pixel
+// Column size follows this angle, never finer than the 180p one, so every
+// quality setting walks the same columns and the world looks the same (finer
+// columns at high resolution ran out of ray steps and lost the far mountains).
+uniform float lod_pixel_angle = 0.0075;
 uniform float column_px = 3.0;
 uniform int max_level = 5;
 uniform vec3 sun_dir = vec3(-0.65, 0.42, -0.63);
@@ -29,7 +33,7 @@ void vertex() {
 }
 
 int level_at(float t) {
-	return clamp(int(floor(log2(max(t * pixel_angle * column_px / cell, 1e-6)))), 0, max_level);
+	return clamp(int(floor(log2(max(t * lod_pixel_angle * column_px / cell, 1e-6)))), 0, max_level);
 }
 
 void fragment() {
@@ -56,7 +60,7 @@ void fragment() {
 	vec2 t_max = ((vec2(cv) + vec2(greaterThan(rdxz, vec2(0.0)))) * c - half_size - ro.xz) * inv;
 	vec2 t_delta = abs(c * inv);
 	int entered = 0;
-	for (int i = 0; i < 420; i++) {
+	for (int i = 0; i < 520; i++) {
 		if (cv.x < 0 || cv.y < 0 || cv.x >= n || cv.y >= n) break;
 		float y_in = ro.y + rd.y * t;
 		if (rd.y > 0.0 && y_in > max_height) break;
@@ -85,14 +89,22 @@ void fragment() {
 		int nl = level_at(t);
 		if (nl > lvl) {
 			// The coarser cell contains the current point, so nothing ahead
-			// is skipped.
-			lvl = nl;
-			c = cell * exp2(float(lvl));
-			n = map_size >> lvl;
-			vec2 inside = ro.xz + rd.xz * (t + c * 1e-4);
-			cv = ivec2(floor((inside + half_size) / c));
-			t_max = ((vec2(cv) + vec2(greaterThan(rdxz, vec2(0.0)))) * c - half_size - ro.xz) * inv;
-			t_delta = abs(c * inv);
+			// is skipped. Switch only while the ray is above that coarser
+			// column: switching inside it would raise a sudden wall of
+			// column sides at a fixed distance.
+			int ol = lvl + 1;
+			float oc = cell * exp2(float(ol));
+			vec2 inside = ro.xz + rd.xz * (t + oc * 1e-4);
+			ivec2 ocv = ivec2(floor((inside + half_size) / oc));
+			ocv = clamp(ocv, ivec2(0), ivec2((map_size >> ol) - 1));
+			if (ro.y + rd.y * t > texelFetch(height_tex, ocv, ol).r) {
+				lvl = ol;
+				c = oc;
+				n = map_size >> lvl;
+				cv = ocv;
+				t_max = ((vec2(cv) + vec2(greaterThan(rdxz, vec2(0.0)))) * c - half_size - ro.xz) * inv;
+				t_delta = abs(c * inv);
+			}
 		}
 	}
 	if (!hit) discard;

@@ -125,8 +125,12 @@ func _tree_strokes() -> void:
 
 func set_pixel_angle(fov_deg: float, view_height: int) -> void:
 	var pa := 2.0 * tan(deg_to_rad(fov_deg) * 0.5) / float(maxi(view_height, 1))
+	# Column and stroke sizes never get finer than at 180p, so the world has
+	# the same shapes at every quality setting.
+	var lod_pa := maxf(pa, 2.0 * tan(deg_to_rad(fov_deg) * 0.5) / 180.0)
 	terrain_material.set_shader_parameter("pixel_angle", pa)
-	dab_material.set_shader_parameter("pixel_angle", pa)
+	terrain_material.set_shader_parameter("lod_pixel_angle", lod_pa)
+	dab_material.set_shader_parameter("pixel_angle", lod_pa)
 
 func _h(i: int, j: int) -> float:
 	return heights[clampi(j, 0, MAP_SIZE - 1) * MAP_SIZE + clampi(i, 0, MAP_SIZE - 1)]

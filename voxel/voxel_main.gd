@@ -7,6 +7,7 @@ extends Node
 const WorldScript = preload("res://voxel/voxel_world.gd")
 const EYE_HEIGHT := 1.62
 const START := Vector2(-2.27, 92.0)
+const SOFTEN_SHADER = preload("res://voxel/distance_soften.gdshader")
 
 var view: SubViewport
 var world: WorldScript
@@ -16,9 +17,12 @@ var hud: Control
 var status: Label
 var quality: Button
 var music_button: Button
+var distance_button: Button
+var soften: MeshInstance3D
+var soften_on := true
 var music: AudioStreamPlayer
 var heights := [144, 180, 240, 270, 360, 480, 540, 720]
-var quality_index := 1
+var quality_index := 2
 var move_id := -1
 var look_id := -1
 var touch_start := Vector2.ZERO
@@ -52,6 +56,19 @@ func _ready() -> void:
 	camera.far = 400
 	world.add_child(camera)
 	camera.current = true
+	# Full-screen distance softening pass (near sharp, far in soft blocks).
+	soften = MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	soften.mesh = quad
+	soften.position = Vector3(0, 0, -1)
+	soften.custom_aabb = AABB(Vector3(-1e4, -1e4, -1e4), Vector3(2e4, 2e4, 2e4))
+	soften.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var soften_material := ShaderMaterial.new()
+	soften_material.shader = SOFTEN_SHADER
+	soften_material.render_priority = 100
+	soften.material_override = soften_material
+	camera.add_child(soften)
 	reset_position()
 	_build_hud()
 	_start_music()
@@ -94,6 +111,8 @@ func _build_hud() -> void:
 	quality.pressed.connect(_cycle_quality)
 	music_button = _button("Music: on")
 	music_button.pressed.connect(_toggle_music)
+	distance_button = _button("Distance: soft")
+	distance_button.pressed.connect(_toggle_distance)
 	var reticle := Label.new()
 	reticle.text = "·"
 	reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -132,6 +151,11 @@ func _resize() -> void:
 	music_button.offset_top = margin_y + bh + 8
 	music_button.offset_bottom = margin_y + bh + 8 + maxf(44.0, bh * 0.70)
 	music_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
+	distance_button.offset_right = -margin_x
+	distance_button.offset_left = -margin_x - bw * 0.8
+	distance_button.offset_top = margin_y + bh + 16 + maxf(44.0, bh * 0.70)
+	distance_button.offset_bottom = margin_y + bh + 16 + 2.0 * maxf(44.0, bh * 0.70)
+	distance_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -147,6 +171,9 @@ func _input(event: InputEvent) -> void:
 		elif music_button.get_global_rect().has_point(event.position):
 			_toggle_music()
 			get_viewport().set_input_as_handled()
+		elif distance_button.get_global_rect().has_point(event.position):
+			_toggle_distance()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
 		_cycle_quality()
 
@@ -159,6 +186,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		if event.keycode == KEY_F2:
 			_cycle_quality()
+		if event.keycode == KEY_F3:
+			_toggle_distance()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -257,3 +286,11 @@ func _toggle_music() -> void:
 	else:
 		music.play()
 		music_button.text = "Music: on"
+
+func set_distance_soft(on: bool) -> void:
+	soften_on = on
+	soften.visible = on
+	distance_button.text = "Distance: soft" if on else "Distance: sharp"
+
+func _toggle_distance() -> void:
+	set_distance_soft(not soften_on)

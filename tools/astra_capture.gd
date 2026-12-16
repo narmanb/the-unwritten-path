@@ -161,7 +161,7 @@ func _process(_delta: float) -> bool:
 	else:
 		var i := frame - warm
 		if i > 0:
-			var img: Image = main.view.get_texture().get_image()
+			var img: Image = (main.screen.texture if arg("src", "view") == "screen" else main.view.get_texture()).get_image()
 			img.save_png("%s/f%03d.png" % [arg("out", "/tmp/astra"), i - 1])
 		if i >= total:
 			print("ASTRA capture done ", total)

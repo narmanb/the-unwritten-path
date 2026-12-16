@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D world_image : filter_nearest, repeat_disable;
 uniform int preset = 1;
+uniform bool van_gogh = false;
 uniform float camera_pitch = -0.08;
 uniform float vertical_fov = 1.3439;
 
@@ -64,6 +65,18 @@ void fragment(){
 		float levels=preset==1?22.0:(preset==2?15.0:12.0);
 		float target=mix(lum,floor(lum*levels+0.5)/levels,0.36);
 		result*=clamp(target/max(lum,.001),.82,1.15);
+	}
+	if(van_gogh){
+		// Van Gogh colour logic: richer colour, shadows pushed toward
+		// ultramarine/violet, light toward chrome yellow and orange.
+		float lum=dot(result,vec3(.2126,.7152,.0722));
+		vec3 c=mix(vec3(lum),result,1.35);
+		float shade=1.0-smoothstep(0.12,0.50,lum);
+		float light=smoothstep(0.42,0.85,lum);
+		c=mix(c,c*vec3(0.78,0.86,1.22)+vec3(0.02,0.01,0.06),shade*0.75);
+		c=mix(c,c*vec3(1.12,1.04,0.80)+vec3(0.04,0.03,0.0),light*0.60);
+		c=(c-0.5)*1.08+0.5;
+		result=c;
 	}
 	COLOR=vec4(clamp(result,vec3(0.0),vec3(1.0)),1.0);
 }

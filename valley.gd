@@ -18,6 +18,8 @@ var painted_crown: Mesh
 var painted_sky: ImageTexture
 var old_sky: ImageTexture
 var sky_material: PanoramaSkyMaterial
+var van_gogh_sky: ShaderMaterial
+var van_gogh := false
 var painted_details: Node3D
 var style_mode := 0
 var scene_environment: Environment
@@ -138,6 +140,8 @@ func _environment() -> void:
 	sm.panorama = old_sky
 	sky.sky_material = sm
 	env.sky = sky
+	van_gogh_sky = ShaderMaterial.new()
+	van_gogh_sky.shader = preload("res://vangogh_sky.gdshader")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.60, 0.68, 0.76)
 	env.ambient_light_energy = 0.57
@@ -624,3 +628,9 @@ func set_scene_flat(enabled: bool) -> void:
 		flat_saved.clear()
 		scene_environment.background_mode = Environment.BG_SKY
 		scene_environment.fog_enabled = true
+
+# Van Gogh test style: Painted world, stroke-painted swirling sky.
+func set_van_gogh(enabled: bool) -> void:
+	van_gogh = enabled
+	if is_instance_valid(scene_environment) and scene_environment.sky != null:
+		scene_environment.sky.sky_material = van_gogh_sky if enabled else sky_material

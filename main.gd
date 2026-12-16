@@ -48,7 +48,8 @@ var eye_curr := Vector3.ZERO
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
-const STYLE_NAMES = ["Painted", "Classic", "Modern"]
+const STYLE_NAMES = ["Painted", "Classic", "Modern", "Van Gogh"]
+const VAN_GOGH := 3
 var music: AudioStreamPlayer
 var fps_timer := 0.0
 
@@ -442,7 +443,9 @@ func _toggle_music() -> void:
 
 func _apply_style() -> void:
 	world.set_scene_flat(false)
-	world.set_style(style_mode)
+	# Van Gogh draws the Painted world; only the sky and the final colour pass differ.
+	world.set_style(0 if style_mode == VAN_GOGH else style_mode)
+	world.set_van_gogh(style_mode == VAN_GOGH)
 	_apply_sampling()
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
@@ -450,6 +453,7 @@ func _apply_style() -> void:
 	world.update_painted_lod(player.global_position)
 	camera.far = 350.0 if style_mode != 2 else 190.0
 	style_button.text = "Style: %s" % STYLE_NAMES[style_mode]
+	_apply_effect()
 
 func _toggle_style() -> void:
 	style_mode = (style_mode + 1) % STYLE_NAMES.size()
@@ -479,8 +483,9 @@ func _setup_art_effect() -> void:
 func _apply_effect() -> void:
 	world.set_near_detail(effect_mode >= 5 and effect_mode <= 7)
 	world.set_motion_paint(4 if effect_mode == 10 else (3 if effect_mode == 9 else (1 if effect_mode == 6 else (2 if effect_mode == 7 else 0))))
-	var canvas_enabled := sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8)
+	var canvas_enabled := sampling_mode != 4 and ((effect_mode >= 1 and effect_mode <= 4) or effect_mode == 8 or style_mode == VAN_GOGH)
 	effect_material.set_shader_parameter("preset", effect_mode)
+	effect_material.set_shader_parameter("van_gogh", style_mode == VAN_GOGH)
 	effect_material.set_shader_parameter("camera_pitch", pitch)
 	effect_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if canvas_enabled else SubViewport.UPDATE_DISABLED
 	screen.texture = effect_view.get_texture() if canvas_enabled else view.get_texture()

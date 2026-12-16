@@ -35,7 +35,7 @@ func _process(_delta: float) -> bool:
 		main.quality_index = main.heights.find(int(arg("height", "180")))
 		main._resize()
 		main.set_process(false)
-		main.set_soft_mode(int(arg("soft", "1")))
+		main.set_soft_mode(int(arg("soft", "3")))
 		for k in ["graze_columns", "graze_color"]:
 			if args.has(k):
 				main.world.terrain_material.set_shader_parameter(k, float(args[k]))

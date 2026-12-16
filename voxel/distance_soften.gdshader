@@ -5,6 +5,7 @@ shader_type spatial;
 //                   distance, which is already coarse; far stays as rendered.
 //   mode 2 "Even":  the whole picture in soft 2x2 blocks.
 //   mode 3 "Far":   close stays sharp, distance goes to 2x2 then 3x3 blocks.
+//   mode 4 "Even+Near": Even everywhere, plus bigger 3x3 blocks close up.
 // Uses the real scene depth: block pixels only blend with pixels at a similar
 // distance, so a tree's edge never smears into the hills behind it. Drawn as
 // one full-screen pass after the world.
@@ -12,7 +13,7 @@ render_mode unshaded, cull_disabled, fog_disabled, depth_test_disabled, depth_dr
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
-uniform int mode = 1;
+uniform int mode = 4;
 uniform float softness = 0.85;   // 0 = crisp blocks, 1 = averaged blocks
 uniform float sky_dist = 52.0;   // the sky counts as this far away
 
@@ -40,6 +41,9 @@ void fragment() {
 	} else if (mode == 2) {
 		w2 = 1.0;
 		w3 = 0.0;
+	} else if (mode == 4) {
+		w2 = 1.0;
+		w3 = 1.0 - smoothstep(5.0, 14.0, dist);
 	} else {
 		w2 = smoothstep(7.0, 26.0, dist);
 		w3 = smoothstep(45.0, 90.0, dist);

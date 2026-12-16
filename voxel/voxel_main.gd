@@ -19,8 +19,9 @@ var quality: Button
 var music_button: Button
 var distance_button: Button
 var soften: MeshInstance3D
-const SOFT_NAMES := ["Sharp", "Near", "Even", "Far"]
-var soft_mode := 1
+const SOFT_NAMES := ["Sharp", "Near", "Even", "Even+Near", "Far"]
+const SOFT_SHADER_MODES := [0, 1, 2, 4, 3]
+var soft_mode := 3
 var ground_button: Button
 var steady_ground := true
 var music: AudioStreamPlayer
@@ -115,7 +116,7 @@ func _build_hud() -> void:
 	quality.pressed.connect(_cycle_quality)
 	music_button = _button("Music: on")
 	music_button.pressed.connect(_toggle_music)
-	distance_button = _button("Soft: Near")
+	distance_button = _button("Soft: Even+Near")
 	distance_button.pressed.connect(_toggle_distance)
 	ground_button = _button("Ground: steady")
 	ground_button.pressed.connect(_toggle_ground)
@@ -145,28 +146,19 @@ func _resize() -> void:
 			margin_x = maxf(margin_x, float(window_size.x - safe.end.x) * sz.x / float(window_size.x) + 20.0)
 		if safe.size.y > 0 and window_size.y > 0:
 			margin_y = maxf(margin_y, float(safe.position.y) * sz.y / float(window_size.y) + 12.0)
-	var bw := maxf(200.0, sz.y * 0.30)
-	var bh := maxf(62.0, sz.y * 0.09)
-	quality.offset_right = -margin_x
-	quality.offset_left = -margin_x - bw
-	quality.offset_top = margin_y
-	quality.offset_bottom = margin_y + bh
-	quality.add_theme_font_size_override("font_size", roundi(bh * 0.35))
-	music_button.offset_right = -margin_x
-	music_button.offset_left = -margin_x - bw * 0.8
-	music_button.offset_top = margin_y + bh + 8
-	music_button.offset_bottom = margin_y + bh + 8 + maxf(44.0, bh * 0.70)
-	music_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
-	distance_button.offset_right = -margin_x
-	distance_button.offset_left = -margin_x - bw * 0.8
-	distance_button.offset_top = margin_y + bh + 16 + maxf(44.0, bh * 0.70)
-	distance_button.offset_bottom = margin_y + bh + 16 + 2.0 * maxf(44.0, bh * 0.70)
-	distance_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
-	ground_button.offset_right = -margin_x
-	ground_button.offset_left = -margin_x - bw * 0.8
-	ground_button.offset_top = margin_y + bh + 24 + 2.0 * maxf(44.0, bh * 0.70)
-	ground_button.offset_bottom = margin_y + bh + 24 + 3.0 * maxf(44.0, bh * 0.70)
-	ground_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
+	# Four big buttons in a 2x2 grid in the top-right corner.
+	var bw := maxf(230.0, sz.y * 0.30)
+	var bh := maxf(78.0, sz.y * 0.115)
+	var gap := maxf(10.0, sz.y * 0.012)
+	var grid := [[distance_button, quality], [ground_button, music_button]]
+	for row in range(2):
+		for col in range(2):
+			var b: Button = grid[row][col]
+			b.offset_right = -margin_x - float(1 - col) * (bw + gap)
+			b.offset_left = b.offset_right - bw
+			b.offset_top = margin_y + float(row) * (bh + gap)
+			b.offset_bottom = b.offset_top + bh
+			b.add_theme_font_size_override("font_size", roundi(bh * 0.32))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -303,12 +295,12 @@ func _toggle_music() -> void:
 		music.play()
 		music_button.text = "Music: on"
 
-# 0 = sharp (pass off), 1 = near soft, 2 = even soft, 3 = far soft.
+# Index into SOFT_NAMES: 0 Sharp (pass off), 1 Near, 2 Even, 3 Even+Near, 4 Far.
 func set_soft_mode(m: int) -> void:
 	soft_mode = m
 	soften.visible = m != 0
 	if m != 0:
-		(soften.material_override as ShaderMaterial).set_shader_parameter("mode", m)
+		(soften.material_override as ShaderMaterial).set_shader_parameter("mode", SOFT_SHADER_MODES[m])
 	distance_button.text = "Soft: " + SOFT_NAMES[m]
 
 func _toggle_distance() -> void:

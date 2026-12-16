@@ -143,3 +143,19 @@ strokes; full weight blurred the ground too much). Results:
 
 Row stripes with the defaults: 0.0086 (0.0095 before). A **Ground** button
 (F4) switches between steady (default) and the original ground.
+
+## 0.18.5: Even+Near, bigger buttons
+
+Owner feedback on 0.18.4: the steady ground is an improvement ("probably
+tolerable"); Near looks best up close, Even is best overall; asked for a
+setting that keeps Even for the distance and adds more softening close up,
+and for bigger buttons.
+
+- New Soft setting **Even+Near** (default): soft 2x2 blocks everywhere (as
+  Even), plus soft 3x3 blocks close up, fully to 5 m and fading out by 14 m.
+  The Soft button now cycles Sharp, Near, Even, Even+Near, Far.
+- Buttons: Soft, Quality, Ground and Music are now one 2x2 grid of equal,
+  larger buttons (each at least 78 px tall, 11.5% of the screen height; before,
+  Quality was 9% and the others about 6%).
+
+![Even (top) vs Even+Near (bottom)](voxel-0185-even-vs-evennear.png)

@@ -268,6 +268,8 @@ def ground(x, z):
 
 RAMP = np.array([[0.20, 0.23, 0.52], [0.15, 0.40, 0.42], [0.28, 0.60, 0.36], [0.70, 0.80, 0.36], [0.96, 0.90, 0.62]])
 ACCENT = np.array([[0.95, 0.56, 0.55], [0.60, 0.42, 0.82], [0.98, 0.78, 0.42], [0.35, 0.70, 0.78]])
+SHADE_GREEN = np.array([0.20, 0.38, 0.33])
+BOUNCE = np.array([0.55, 0.62, 0.32])
 BARK = np.array([[0.40, 0.33, 0.62], [0.70, 0.46, 0.62], [0.95, 0.70, 0.66]])
 
 
@@ -276,6 +278,32 @@ def ramp(v, table):
     i = np.floor(v).astype(int)
     f = (v - i)[..., None]
     return table[i] * (1 - f) + table[i + 1] * f
+
+
+def cypress_highlights(r, top, radii, sc, dab_len, seed, n=36):
+    """Small bright strokes on the sunlit tongues of a cypress flame."""
+    phase = (seed % 97) * 0.37
+    y = r.random(n * 3) * 2 - 1
+    ring = r.normal(size=(n * 3, 2))
+    ring /= np.linalg.norm(ring, axis=1, keepdims=True)
+    band = np.sin(np.arctan2(ring[:, 1], ring[:, 0]) * 3 + y * 4.5 + phase)
+    nrm = np.stack([ring[:, 0], 0.25 * np.ones(n * 3), ring[:, 1]], 1)
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+    light = np.clip(nrm @ SUN, -1, 1) * 0.5 + 0.5
+    keep = np.argsort(-(band * 1.2 + light + r.random(n * 3) * 0.4))[:n]
+    y, ring, band, light, nrm = y[keep], ring[keep], band[keep], light[keep], nrm[keep]
+    prof = np.minimum(np.clip(1 - (y + 1) / 2, 0, 1) ** 0.75 * 1.15, 1.0)
+    pos = top + np.stack([ring[:, 0] * prof * 1.02, y, ring[:, 1] * prof * 1.02], 1) * radii
+    v = 0.36 + 0.38 * light + 0.1 * band + r.normal(0, 0.06, n)
+    col = ramp(np.clip(v, 0, 0.98), RAMP)
+    acc = r.random(n) < 0.18
+    col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55
+    off = pos - top
+    tang = np.stack([-off[:, 2], np.zeros(n), off[:, 0]], 1)
+    d = np.array([0.0, 1.0, 0.0]) + tang * 0.9 * np.sin(off[:, 1] * 1.3 + seed % 7)[:, None]
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-4)
+    lens = dab_len * sc ** 0.5 * 0.8 * (0.75 + 0.5 * r.random(n))
+    return np.concatenate([pos, col, d, lens[:, None]], 1)
 
 
 def pine_canopy(r, top, radii, sc, trunk_top_y, seed):
@@ -323,6 +351,12 @@ def pine_canopy(r, top, radii, sc, trunk_top_y, seed):
             under = 0.72 + 0.28 * smoothstep(-0.35, 0.3, nrm[:, 1])
             v = (0.16 + 0.80 * light * (0.5 + 0.5 * depth)) * under + dv + r.normal(0, 0.07, count)
             col = ramp(np.clip(v, 0.02, 0.98), RAMP)
+            # Undersides: a cool shadow green rather than the ramp's navy,
+            # with some warm light bounced up from the sunny grass.
+            down = smoothstep(0.15, -0.5, nrm[:, 1])
+            col = col * (1 - 0.6 * down[:, None]) + SHADE_GREEN * (0.75 + 0.5 * r.random((count, 1))) * 0.6 * down[:, None]
+            bounce = (r.random(count) < 0.22) & (down > 0.3)
+            col[bounce] = col[bounce] * 0.5 + BOUNCE * 0.5
             acc = r.random(count) < (0.16 if dv > 0 else (0.08 if dv == 0 else 0.0))
             col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55 * (0.6 + 0.6 * light[acc, None])
             # Needle strokes fan out from the clump, almost level.
@@ -399,6 +433,12 @@ for (x, z, kind, sc, yaw, seed) in trees:
         pos = top + off
         light = np.clip(nrm @ SUN, -1, 1) * 0.5 + 0.5
         v = 0.12 + 0.78 * light * (0.45 + 0.55 * depth) + r.normal(0, 0.08, n_crown)
+        if kind == 1:
+            # Flame tongues: light and dark bands spiralling up the cypress.
+            phase = (seed % 97) * 0.37
+            band = np.sin(np.arctan2(ring[:, 1], ring[:, 0]) * 3 + u[:, 1] * 4.5 + phase)
+            v = 0.08 + 0.58 * light * (0.45 + 0.55 * depth) + r.normal(0, 0.06, n_crown)
+            v += 0.22 * band * (depth > 0.72)
         col = ramp(v, RAMP) * (0.92 + 0.16 * r.random())
         acc = r.random(n_crown) < 0.13
         col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55 * (0.6 + 0.6 * light[acc, None])
@@ -419,6 +459,8 @@ for (x, z, kind, sc, yaw, seed) in trees:
         lens[core] *= 1.75
         col[core] *= 0.78
         recs = [np.concatenate([pos, col, d, lens[:, None]], 1)]
+        if kind == 1:
+            recs.append(cypress_highlights(r, top, radii, sc, dab_len, seed))
     if n_trunk:
         tt = r.random(n_trunk)
         tp = np.stack([x + lean[0] * trunk_h * tt + r.normal(0, 0.06, n_trunk), gy + trunk_h * tt * 1.05, z + lean[1] * trunk_h * tt + r.normal(0, 0.06, n_trunk)], 1)

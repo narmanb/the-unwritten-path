@@ -17,8 +17,8 @@ jobs:
     env:
       APK: build/the-unwritten-path-voxel-v018.apk
       EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.voxel
-      EXPECTED_VERSION_CODE: '30'
-      EXPECTED_VERSION_NAME: '0.18.8'
+      EXPECTED_VERSION_CODE: '31'
+      EXPECTED_VERSION_NAME: '0.18.9'
     steps:
       - uses: actions/checkout@v4
       - name: Configure Godot
@@ -137,7 +137,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Experimental v0.18 - Voxel Paint prototype
           body: |
-            Separately installable prototype ("Unwritten Path - Voxel Paint Test", com.narmanb.unwrittenpath.exp.voxel, 0.18.8).
+            Separately installable prototype ("Unwritten Path - Voxel Paint Test", com.narmanb.unwrittenpath.exp.voxel, 0.18.9).
             A world with no terrain or tree models: painted voxel-column ground drawn by a per-pixel ray pass, and trees built from 3D clouds of brush-stroke dabs, under the Van Gogh stroke sky.
             0.18.2: the world looks the same at every Quality (the far mountains no longer vanish at high Quality); default 240p; near ground and trees sharp, distance in soft pixel blocks (Distance button switches it off).
             0.18.3: Soft button: Near (default; close ground and trees softest so they match the distance), Even (whole picture equally soft), Far, Sharp.
@@ -146,6 +146,7 @@ jobs:
             0.18.6: with Soft on Even+Near, a Near button cycles the close-up strength: Light, Medium (default), Strong, Wide, Bold, Boldest.
             0.18.7: Far button (Even, Sharper, Soft, Softer, Hazy) next to Near; Smooth button (Off, Soft, Paint, Strong) with an Area button (All, Sky, Far, Near).
             0.18.8: better trees: umbrella pines built from leaf clumps on branches, solid dark cores in every crown, ragged leafy stroke edges; strokes touching the camera shrink away.
+            0.18.9: cypresses as dark flames with spiralling light tongues; pine undersides shadow green with warm bounce light instead of navy.
             Walk with the same controls as the game. See docs/voxel-v018/VOXEL_PAINT.md on the experimental branch.
             Not a production build; main is unchanged.
           prerelease: true

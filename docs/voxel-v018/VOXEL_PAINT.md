@@ -239,3 +239,23 @@ Strokes: 155,690 (was 119,550); `dabs.f32` 12.5 MB (was 9.6 MB). Phone speed
 not measured.
 
 ![Trees before and after](voxel-0188-trees.png)
+
+## 0.18.9: cypresses and pine undersides
+
+Owner request after 0.18.8: fix the cypresses (solid but plain) and the dark
+blue pine undersides. (The 0.18.8 APK build failed three times on a Docker
+Hub "429 Too Many Requests" while fetching the build image, unrelated to the
+code; 0.18.9 contains all of 0.18.8.)
+
+- **Pine undersides**: strokes facing down are pulled toward a cool shadow
+  green (0.20, 0.38, 0.33) instead of the ramp's navy end, and about one in
+  five gets warm light bounced up from the grass (0.55, 0.62, 0.32).
+- **Cypresses**: darker base; light and dark tongues spiral up the flame
+  (three bands around the tree, twisting with height, a different phase per
+  tree); 36 longer highlight strokes per tree sit on the bright tongues and
+  the sunny side (`cypress_highlights`). A first try with 60 short, bright
+  highlights read as confetti and was dropped.
+
+Strokes: 161,090; `dabs.f32` about 12.9 MB.
+
+![Pine undersides and cypresses](voxel-0189-cypress-undersides.png)

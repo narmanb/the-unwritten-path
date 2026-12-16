@@ -24,7 +24,6 @@ HALF = N * CELL / 2.0
 HMAX = 64.0  # metres represented by the 16-bit height range
 SUN = np.array([-0.65, 0.42, -0.63])
 SUN = SUN / np.linalg.norm(SUN)
-WATER = 2.2
 rng = np.random.default_rng(1891)
 
 coords = (np.arange(N) + 0.5) * CELL - HALF
@@ -82,7 +81,9 @@ h += smoothstep(0.66, 0.97, rim_r) ** 1.4 * (26.0 + 22.0 * fbm(6, 4, 50))
 # Lake basin in the west.
 lake_d = np.hypot((X + 52.0) / 30.0, (Z + 18.0) / 21.0) + (fbm(10, 3, 70) - 0.5) * 0.35
 lake = lake_d < 1.0
-h = np.where(lake_d < 1.25, np.minimum(h, WATER + (lake_d - 1.0) * 5.0), h)
+# Water sits just below the lowest part of its shore, so the banks slope down to it.
+WATER = float(np.percentile(h[(lake_d > 1.0) & (lake_d < 1.2)], 3)) - 0.45
+h = np.where(lake_d < 1.25, np.minimum(h, WATER + 0.1 + (lake_d - 1.0) * 5.0), h)
 h = np.maximum(h, 0.0)
 # The trail: flatten it into the hillside and sink it a little.
 path_d = np.abs(X - path_x(Z))
@@ -373,4 +374,4 @@ with open("voxel/maps/trees.txt", "w") as f:
     f.write("# x z kind(0 umbrella pine, 1 cypress, 2 bush) scale yaw seed\n")
     for t in trees:
         f.write("%.2f %.2f %d %.3f %.3f %d\n" % t)
-print("trees", len(trees), "height %.1f..%.1f" % (hc.min(), hc.max()))
+print("trees", len(trees), "height %.1f..%.1f" % (hc.min(), hc.max()), "water %.2f" % WATER)

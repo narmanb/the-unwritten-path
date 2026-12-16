@@ -227,7 +227,7 @@ func step(motion: Vector2, sprint: bool, delta: float) -> void:
 				pos.x = nx
 				pos.z = nz
 				break
-		pos = world.push_out_of_trees(pos, 0.3)
+	pos = world.push_out_of_trees(pos, 0.3)
 	pos.y = world.ground_height(pos.x, pos.z)
 	# Ease the eye over small bumps so walking does not jitter.
 	eye_y = lerpf(eye_y, pos.y + EYE_HEIGHT, 1.0 - exp(-delta * 18.0))

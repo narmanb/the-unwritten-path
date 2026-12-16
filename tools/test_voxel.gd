@@ -1,0 +1,74 @@
+extends SceneTree
+# Voxel Paint prototype checks. Run: godot --headless --path . --script res://tools/test_voxel.gd
+# Prints "Voxel checks PASSED" only if every check succeeds.
+
+var failures: Array[String] = []
+var main: Node
+
+func check(ok: bool, what: String) -> void:
+	if not ok:
+		failures.append(what)
+		print("FAIL: ", what)
+
+func _initialize() -> void:
+	main = load("res://voxel/voxel_main.tscn").instantiate()
+	root.add_child(main)
+	_run.call_deferred()
+
+func _run() -> void:
+	await process_frame
+	await process_frame
+	main.set_process(false)
+	var w = main.world
+	# Painted maps and strokes loaded.
+	check(w.heights.size() == 1024 * 1024, "height map loaded (%d)" % w.heights.size())
+	check(w.max_height > 40.0 and w.max_height < 64.0, "mountain rim height %.1f" % w.max_height)
+	check(w.trees.size() > 300, "trees loaded (%d)" % w.trees.size())
+	var expected := 0
+	var idx := FileAccess.open("res://voxel/maps/dabs_index.txt", FileAccess.READ)
+	while not idx.eof_reached():
+		var line := idx.get_line().strip_edges()
+		if not line.is_empty() and not line.begins_with("#"):
+			expected += int(line.split(" ", false)[2])
+	check(w.dab_count == expected and expected > 50000, "all stroke dabs loaded (%d of %d)" % [w.dab_count, expected])
+	check(FileAccess.get_file_as_bytes("res://voxel/maps/dabs.f32").size() == expected * 80, "dab file matches index")
+	check(w.terrain_material.get_shader_parameter("height_tex") != null, "terrain has its height texture")
+	check(w.terrain_material.get_shader_parameter("color_tex") != null, "terrain has its painted colour map")
+	var tex: ImageTexture = w.terrain_material.get_shader_parameter("height_tex")
+	check(tex.get_image().has_mipmaps(), "height texture has coarse column levels")
+	# Starts on the trail, feet on the ground.
+	check(absf(main.pos.y - w.ground_height(main.pos.x, main.pos.z)) < 0.001, "starts on the ground")
+	check(absf(main.camera.global_position.y - main.pos.y - main.EYE_HEIGHT) < 0.01, "eye height")
+	# Walking forward for one second at 120 Hz covers about 4 m and follows the ground.
+	var start: Vector3 = main.pos
+	for i in range(120):
+		main.step(Vector2(0, -1), false, 1.0 / 120.0)
+	var walked := Vector2(main.pos.x - start.x, main.pos.z - start.z).length()
+	check(walked > 3.2 and walked < 4.2, "walks about 4 m per second (%.2f)" % walked)
+	check(main.pos.z < start.z, "forward is toward -z at yaw 0")
+	check(absf(main.pos.y - w.ground_height(main.pos.x, main.pos.z)) < 0.001, "follows the ground")
+	# Tree trunks block the way.
+	var t: Array = w.trees[0]
+	main.pos = Vector3(float(t[0]) + 0.05, 0.0, float(t[1]))
+	main.velocity = Vector2.ZERO
+	main.step(Vector2.ZERO, false, 1.0 / 120.0)
+	var d := Vector2(main.pos.x - float(t[0]), main.pos.z - float(t[1])).length()
+	check(d > 0.3, "pushed out of a tree trunk (%.2f m)" % d)
+	# The mountain rim is too steep to walk up.
+	main.pos = Vector3(-2.0, w.ground_height(-2.0, 60.0), 60.0)
+	main.yaw = PI  # face +z, toward the southern rim
+	main.velocity = Vector2.ZERO
+	for i in range(120 * 30):
+		main.step(Vector2(0, -1), false, 1.0 / 120.0)
+	check(main.pos.y < w.max_height - 5.0, "cannot climb onto the rim (%.1f m)" % main.pos.y)
+	check(absf(main.pos.x) < 118.0 and absf(main.pos.z) < 118.0, "stays inside the valley")
+	# Quality change updates the strokes' minimum size.
+	var before: float = w.dab_material.get_shader_parameter("pixel_angle")
+	main._cycle_quality()
+	var after: float = w.dab_material.get_shader_parameter("pixel_angle")
+	check(after < before, "higher quality, smaller pixel angle")
+	if failures.is_empty():
+		print("Voxel checks PASSED")
+	else:
+		print("Voxel checks FAILED: ", failures.size())
+	quit(0 if failures.is_empty() else 1)

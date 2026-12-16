@@ -3,9 +3,10 @@
 Baseline: `main` = `71c3752ba4019ed105fc6db8639972906f2d3c63` (v0.13, build #17), re-verified on 2026-12-15.
 Branch: `experimental/astra-v016-band-investigation` (new). `main`, `experimental/v014-irregular-grain-gemini`,
 `experimental/v014-pixel-reconstruction` and all other refs are untouched.
-APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.2 (18).
+APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.3 (19).
 0.16.0 (16) was the first test build (Motion: Native / Even). 0.16.1 (17) added **Even 2** (§8).
-0.16.2 (18) adds an opt-in **Camera: Smooth** setting (§9).
+0.16.2 (18) adds an opt-in **Camera: Smooth** setting (§9). 0.16.3 (19) makes **Motion: Even 2** the default
+in this test app only, at the owner's request (§11); Native and Even stay selectable, main is unchanged.
 
 Reference images the owner supplied are in `references/`. The motion videos (36 MB, and the owner's later
 Even test video) are not committed.
@@ -211,7 +212,7 @@ simply open the normal app. The Astra build installs alongside it and does not r
 ## 7. Owner phone test (no tools needed)
 
 1. Install the Astra APK. It appears as "Unwritten Path - Astra Test" next to the normal game.
-2. Open it, then confirm the HUD reads Painted / Close Grain / Quality 180p / Ground Original / Motion Native.
+2. Open it, then confirm the HUD reads Painted / Close Grain / Quality 180p / Ground Original / Motion Even 2 (from 0.16.3; earlier builds started on Motion Native).
 3. Walk forward along the trail from the start for about 10 seconds. Watch the lower third of the screen for
    the calm and busy bands.
 4. Tap **Motion** so it reads Even (the status line shows EVEN MOTION), then walk the same stretch again.
@@ -435,3 +436,40 @@ the screen than Even.
 
 Limits: the stretches are at different places on the trail, at different speeds, and of different lengths. The
 Even 2 stretch is under one second and includes turning before it. Owner's visual judgement: not yet received.
+
+## 11. Owner feedback on 0.16.2 and Even 2 as the Astra default (0.16.3)
+
+Owner's motion feedback (phone, 0.16.2):
+- Could not tell Camera Standard from Smooth.
+- Bands are least noticeable with Even or Even 2; no perceived difference between the two.
+- "I still see a little something but it's not terrible." Owner asked for Even 2 as the default of this
+  experimental build and does not want main changed yet.
+
+Two further full-quality phone recordings (2340×1080, 120 fps, via Drive; not committed), measured with
+`best_shift_map` at threshold 0.07 on frames scaled to 390×180, columns left of the HUD:
+
+| Recording | Segment | Busy level | Wobble (rows 45–171, 25-row detrend) |
+|---|---|---|---|
+| Even 2 + Smooth, courtyard → trail | courtyard 0–3 s | 0.39 | 0.021 (static wall/ground edge, not travelling bands) |
+| | courtyard 3–6 s | 0.41 | 0.007 |
+| | trail 6–9 s | 0.24 | 0.007 |
+| Castle wall, walking toward/away, Smooth | Native | 0.30 | 0.018 |
+| | Even | 0.31 | 0.017 |
+| | Even 2 | 0.30 | 0.018 |
+
+For comparison, §10: Native + Standard 0.097, Native + Smooth 0.027, Even/Even 2 + Smooth 0.011.
+
+Observations:
+- Native shows a speckled flickering line at the base of the wall where it meets the grass; Even and Even 2
+  remove it.
+- Even and Even 2 are not distinguishable in these recordings (the lab difference in §8 is smaller than
+  what the phone videos resolve).
+- Close to the wall, a faint fan of thin calm/busy lines crosses its lower half in all three modes. The
+  wall's texture is then near one texel per pixel, below the Even/Even 2 gate (0.75–1.5 texels/pixel), so
+  it is the same aliasing on magnified texels that Even does not address. Weak; not reproduced in-engine.
+  Left open unless the owner notices it in play.
+
+0.16.3 change: `main.gd` starts with `grain_motion = 2` (Even 2). Shader uniform defaults stay 0, so any
+material not driven by `main.gd` is unchanged. `tools/test_astra.gd` now checks the Even 2 default and that
+Native is still one tap away. Camera default stays Standard. Headless checks: Astra checks PASSED, Smooth
+camera checks PASSED; the 142 headless "Parameter m is null" messages are identical before and after.

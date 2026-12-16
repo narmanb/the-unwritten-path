@@ -34,7 +34,7 @@ const VISIBLE_GROUND_IDS = [0,3,4]
 # sample offsets that stop calm/scintillating stripes alternating in motion;
 # Even 2 = the same with independent (hashed) offsets, no row-to-row pattern.
 const MOTION_NAMES = ["Native", "Even", "Even 2"]
-var grain_motion := 0
+var grain_motion := 2  # Astra 0.16.3: Even 2 by default (owner choice); Native and Even still selectable
 var motion_button: Button
 # Astra camera test. Standard = the camera moves with the 60 Hz physics step,
 # so a 120 Hz screen shows every position twice. Smooth = the camera is drawn

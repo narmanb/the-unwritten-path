@@ -35,9 +35,12 @@ func _run() -> void:
 	check(main.effect_mode == 6, "default Art Close Grain")
 	check(main.quality_index == 1 and main.heights[main.quality_index] == 180, "default 180p")
 	check(main.sampling_mode == 0, "default Ground Original")
-	check(main.grain_motion == 0, "default Motion Native")
-	check(all_equal(motion_values(), 0), "Native sets grain_motion 0 on every active material")
-	check(main.motion_button.text == "Motion: Native", "motion button label")
+	check(main.grain_motion == 2, "default Motion Even 2")
+	check(all_equal(motion_values(), 2), "Even 2 default sets grain_motion 2 on every active material")
+	check(main.motion_button.text == "Motion: Even 2", "motion button label")
+	main._cycle_motion()
+	check(main.grain_motion == 0 and all_equal(motion_values(), 0), "Native still selectable")
+	check(main.motion_button.text == "Motion: Native", "Native label")
 	# Motion cycles and reaches every style's active materials.
 	for style in range(3):
 		main.style_mode = style

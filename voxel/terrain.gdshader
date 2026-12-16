@@ -24,6 +24,12 @@ uniform vec3 sun_dir = vec3(-0.65, 0.42, -0.63);
 uniform vec3 haze_color : source_color = vec3(0.70, 0.71, 0.88);
 uniform float haze_density = 0.0026;
 uniform bool debug_sides = false;
+// Ground seen at a shallow angle is squashed on screen: a column or paint
+// texel that is 3 pixels wide may be under 1 pixel tall, and then it
+// flickers as you walk. graze > 0 sizes columns and colour by that squashed
+// height too (1 = fully, 0 = width only).
+uniform float graze_columns = 0.5;
+uniform float graze_color = 0.5;
 
 varying vec2 ndc;
 
@@ -32,8 +38,8 @@ void vertex() {
 	POSITION = vec4(VERTEX.xy, 0.0, 1.0);
 }
 
-int level_at(float t) {
-	return clamp(int(floor(log2(max(t * lod_pixel_angle * column_px / cell, 1e-6)))), 0, max_level);
+int level_at(float t, float squash) {
+	return clamp(int(floor(log2(max(t * lod_pixel_angle * column_px * squash / cell, 1e-6)))), 0, max_level);
 }
 
 void fragment() {
@@ -53,7 +59,9 @@ void fragment() {
 	vec2 inv = 1.0 / rdxz;
 	// Integer grid walk (DDA) at one level; restarted at a coarser level as
 	// the ray gets farther away.
-	int lvl = level_at(t);
+	float slope = 1.0 / max(abs(rd.y), 0.06);
+	float col_squash = pow(slope, graze_columns);
+	int lvl = level_at(t, col_squash);
 	float c = cell * exp2(float(lvl));
 	int n = map_size >> lvl;
 	ivec2 cv = ivec2(floor((ro.xz + rd.xz * t + half_size) / c));
@@ -86,7 +94,7 @@ void fragment() {
 		} else {
 			t = t_max.y; t_max.y += t_delta.y; cv.y += stepv.y; entered = 2;
 		}
-		int nl = level_at(t);
+		int nl = level_at(t, col_squash);
 		if (nl > lvl) {
 			// The coarser cell contains the current point, so nothing ahead
 			// is skipped. Switch only while the ray is above that coarser
@@ -112,14 +120,14 @@ void fragment() {
 	vec3 col;
 	if (side == 0) {
 		vec2 uv = (hp.xz + half_size) / (float(map_size) * cell);
-		float lod = clamp(log2(max(t * pixel_angle * 1.5 / color_texel, 1e-6)), 0.0, 9.0);
+		float lod = clamp(log2(max(t * pixel_angle * 1.5 * pow(slope, graze_color) / color_texel, 1e-6)), 0.0, 9.0);
 		col = textureLod(color_tex, uv, lod).rgb;
 	} else {
 		// Column sides take the ground colour where the ray meets them (just
 		// inside the column), shaded by which way they face.
 		vec3 nrm = side == 1 ? vec3(-sign(rd.x), 0.0, 0.0) : vec3(0.0, 0.0, -sign(rd.z));
 		vec2 uv = (hp.xz - nrm.xz * color_texel * 0.5 + half_size) / (float(map_size) * cell);
-		float lod = clamp(log2(max(t * pixel_angle * 1.5 / color_texel, 1e-6)), 0.0, 9.0);
+		float lod = clamp(log2(max(t * pixel_angle * 1.5 * pow(slope, graze_color) / color_texel, 1e-6)), 0.0, 9.0);
 		col = textureLod(color_tex, uv, lod).rgb;
 		float facing = max(dot(nrm, normalize(sun_dir)), 0.0);
 		// Small steps between neighbouring columns stay the ground's colour;

@@ -114,3 +114,32 @@ Walking check (same capture as 0.18.2, 240p): row stripes 0.0095 (Near),
 0.0094 (Even), 0.0076 (Far), 0.0065 (Sharp); 180p sharp was 0.0100. No bands.
 
 ![0.18.3 soft modes](voxel-0183-soft-modes.png)
+
+## 0.18.4: steady ground
+
+Owner report on 0.18.3: "a weird band thing ... only on the ground" (and the
+question whether the ground is polygons: it is not; the ground is height-map
+columns found by a ray per pixel, and the only polygon is the one full-screen
+rectangle the pass is drawn on).
+
+Measured (240p, sharp, trail start, 30 frames, 0.068 m apart, per-row
+`best_shift_map`): the ground 5-9 m ahead changed far more per frame than the
+ground just ahead, peaking at row 142 (about 7 m): 0.416 there against 0.13
+at 3.5 m. Cause: ground seen at a shallow angle is squashed on screen. Columns
+and paint were sized only by how wide they look, so a 0.25 m column or a
+0.125 m paint texel there is less than about one pixel tall and flickers as it
+moves; nearer, they are several pixels tall and calm.
+
+Fix: columns and paint are also sized by how squashed the ground looks
+(`graze_columns`, `graze_color`; half weight, 0.5, so the trail keeps its
+strokes; full weight blurred the ground too much). Results:
+
+| 240p, trail walk | mid ground (rows 125-175) mean | peak row |
+| --- | --- | --- |
+| original, Sharp | 0.291 | 0.416 (7 m bump) |
+| steady 0.5, Sharp | 0.248 | 0.363 (no bump; rises smoothly with distance) |
+| original, Soft Near | 0.430 | 0.541 |
+| steady 0.5, Soft Near (default) | 0.357 | 0.463 |
+
+Row stripes with the defaults: 0.0086 (0.0095 before). A **Ground** button
+(F4) switches between steady (default) and the original ground.

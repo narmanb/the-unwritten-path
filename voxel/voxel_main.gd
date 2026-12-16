@@ -21,6 +21,8 @@ var distance_button: Button
 var soften: MeshInstance3D
 const SOFT_NAMES := ["Sharp", "Near", "Even", "Far"]
 var soft_mode := 1
+var ground_button: Button
+var steady_ground := true
 var music: AudioStreamPlayer
 var heights := [144, 180, 240, 270, 360, 480, 540, 720]
 var quality_index := 2
@@ -72,6 +74,7 @@ func _ready() -> void:
 	camera.add_child(soften)
 	reset_position()
 	_build_hud()
+	set_steady_ground(true)
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -114,6 +117,8 @@ func _build_hud() -> void:
 	music_button.pressed.connect(_toggle_music)
 	distance_button = _button("Soft: Near")
 	distance_button.pressed.connect(_toggle_distance)
+	ground_button = _button("Ground: steady")
+	ground_button.pressed.connect(_toggle_ground)
 	var reticle := Label.new()
 	reticle.text = "·"
 	reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -157,6 +162,11 @@ func _resize() -> void:
 	distance_button.offset_top = margin_y + bh + 16 + maxf(44.0, bh * 0.70)
 	distance_button.offset_bottom = margin_y + bh + 16 + 2.0 * maxf(44.0, bh * 0.70)
 	distance_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
+	ground_button.offset_right = -margin_x
+	ground_button.offset_left = -margin_x - bw * 0.8
+	ground_button.offset_top = margin_y + bh + 24 + 2.0 * maxf(44.0, bh * 0.70)
+	ground_button.offset_bottom = margin_y + bh + 24 + 3.0 * maxf(44.0, bh * 0.70)
+	ground_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -175,6 +185,9 @@ func _input(event: InputEvent) -> void:
 		elif distance_button.get_global_rect().has_point(event.position):
 			_toggle_distance()
 			get_viewport().set_input_as_handled()
+		elif ground_button.get_global_rect().has_point(event.position):
+			_toggle_ground()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
 		_cycle_quality()
 
@@ -189,6 +202,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_quality()
 		if event.keycode == KEY_F3:
 			_toggle_distance()
+		if event.keycode == KEY_F4:
+			_toggle_ground()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -298,3 +313,15 @@ func set_soft_mode(m: int) -> void:
 
 func _toggle_distance() -> void:
 	set_soft_mode((soft_mode + 1) % SOFT_NAMES.size())
+
+# Steady ground: ground seen at a shallow angle uses columns and paint sized
+# for how squashed it looks on screen, so it does not flicker in a band a few
+# metres ahead. Original = the 0.18.1-0.18.3 ground.
+func set_steady_ground(on: bool) -> void:
+	steady_ground = on
+	world.terrain_material.set_shader_parameter("graze_columns", 0.5 if on else 0.0)
+	world.terrain_material.set_shader_parameter("graze_color", 0.5 if on else 0.0)
+	ground_button.text = "Ground: steady" if on else "Ground: original"
+
+func _toggle_ground() -> void:
+	set_steady_ground(not steady_ground)

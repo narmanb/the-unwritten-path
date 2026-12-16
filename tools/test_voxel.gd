@@ -70,6 +70,10 @@ func _run() -> void:
 	main.set_soft_mode(0)
 	check(not main.soften.visible and main.distance_button.text == "Soft: Sharp", "softening can be switched off")
 	main.set_soft_mode(1)
+	check(main.steady_ground and is_equal_approx(w.terrain_material.get_shader_parameter("graze_color"), 0.5), "steady ground on by default")
+	main._toggle_ground()
+	check(not main.steady_ground and w.terrain_material.get_shader_parameter("graze_color") == 0.0 and main.ground_button.text == "Ground: original", "ground can go back to original")
+	main.set_steady_ground(true)
 	# Quality changes the pixel size but not the world's column or stroke
 	# sizes (those never get finer than at 180p), so mountains match at every
 	# quality setting.

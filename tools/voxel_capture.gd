@@ -36,6 +36,9 @@ func _process(_delta: float) -> bool:
 		main._resize()
 		main.set_process(false)
 		main.set_soft_mode(int(arg("soft", "1")))
+		for k in ["graze_columns", "graze_color"]:
+			if args.has(k):
+				main.world.terrain_material.set_shader_parameter(k, float(args[k]))
 		if arg("debug_sides", "0") == "1":
 			main.world.terrain_material.set_shader_parameter("debug_sides", true)
 		DirAccess.make_dir_recursive_absolute(arg("out", "/tmp/voxel"))

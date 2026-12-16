@@ -92,3 +92,25 @@ with softening (0.46 vs 0.36 of the far band), as any low-resolution picture
 does when it moves. Phone speed of the extra pass is unmeasured.
 
 ![0.18.2 comparison](voxel-0182-distance.png)
+
+## 0.18.3: Soft button (Near, Even, Far, Sharp)
+
+Owner feedback on 0.18.2: the request was the opposite. The near ground
+looked clearer than the distance, and that difference was the problem;
+softening only the distance made it bigger. The softening pass now has four
+modes on one **Soft** button (F3):
+
+- **Near** (default): close ground and trees get the biggest soft blocks
+  (3x3 up to about 4-9 m, 2x2 up to about 14-34 m), far stays as rendered,
+  which is already coarse; near and far end up at a similar level.
+- **Even**: the whole picture in soft 2x2 blocks.
+- **Far**: the 0.18.2 look (near sharp, distance soft).
+- **Sharp**: no softening.
+
+Blocks now blend only with pixels at a similar distance (depth-ratio weight),
+so softening the near tree does not smear it into the hills behind.
+
+Walking check (same capture as 0.18.2, 240p): row stripes 0.0095 (Near),
+0.0094 (Even), 0.0076 (Far), 0.0065 (Sharp); 180p sharp was 0.0100. No bands.
+
+![0.18.3 soft modes](voxel-0183-soft-modes.png)

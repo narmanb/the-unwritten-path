@@ -64,10 +64,12 @@ func _run() -> void:
 	check(absf(main.pos.x) < 118.0 and absf(main.pos.z) < 118.0, "stays inside the valley")
 	# Default is the low 240p picture with distance softening on.
 	check(main.heights[main.quality_index] == 240, "default quality 240p")
-	check(main.soften.visible and main.soften_on, "distance softening on by default")
-	main.set_distance_soft(false)
-	check(not main.soften.visible and main.distance_button.text == "Distance: sharp", "distance softening can be switched off")
-	main.set_distance_soft(true)
+	check(main.soften.visible and main.soft_mode == 1, "near softening on by default")
+	main._toggle_distance()
+	check(main.soft_mode == 2 and main.distance_button.text == "Soft: Even", "button goes to Even")
+	main.set_soft_mode(0)
+	check(not main.soften.visible and main.distance_button.text == "Soft: Sharp", "softening can be switched off")
+	main.set_soft_mode(1)
 	# Quality changes the pixel size but not the world's column or stroke
 	# sizes (those never get finer than at 180p), so mountains match at every
 	# quality setting.

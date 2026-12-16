@@ -19,7 +19,8 @@ var quality: Button
 var music_button: Button
 var distance_button: Button
 var soften: MeshInstance3D
-var soften_on := true
+const SOFT_NAMES := ["Sharp", "Near", "Even", "Far"]
+var soft_mode := 1
 var music: AudioStreamPlayer
 var heights := [144, 180, 240, 270, 360, 480, 540, 720]
 var quality_index := 2
@@ -111,7 +112,7 @@ func _build_hud() -> void:
 	quality.pressed.connect(_cycle_quality)
 	music_button = _button("Music: on")
 	music_button.pressed.connect(_toggle_music)
-	distance_button = _button("Distance: soft")
+	distance_button = _button("Soft: Near")
 	distance_button.pressed.connect(_toggle_distance)
 	var reticle := Label.new()
 	reticle.text = "·"
@@ -287,10 +288,13 @@ func _toggle_music() -> void:
 		music.play()
 		music_button.text = "Music: on"
 
-func set_distance_soft(on: bool) -> void:
-	soften_on = on
-	soften.visible = on
-	distance_button.text = "Distance: soft" if on else "Distance: sharp"
+# 0 = sharp (pass off), 1 = near soft, 2 = even soft, 3 = far soft.
+func set_soft_mode(m: int) -> void:
+	soft_mode = m
+	soften.visible = m != 0
+	if m != 0:
+		(soften.material_override as ShaderMaterial).set_shader_parameter("mode", m)
+	distance_button.text = "Soft: " + SOFT_NAMES[m]
 
 func _toggle_distance() -> void:
-	set_distance_soft(not soften_on)
+	set_soft_mode((soft_mode + 1) % SOFT_NAMES.size())

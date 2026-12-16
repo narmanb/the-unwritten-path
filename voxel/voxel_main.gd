@@ -1,0 +1,259 @@
+extends Node
+# Voxel Paint prototype: walk a painted voxel-column valley with brush-stroke
+# trees. Controls match the main game: left half of the screen moves, right
+# half looks; WASD/mouse; controller sticks. Movement and look are applied
+# every displayed frame.
+
+const WorldScript = preload("res://voxel/voxel_world.gd")
+const EYE_HEIGHT := 1.62
+const START := Vector2(-2.27, 92.0)
+
+var view: SubViewport
+var world: WorldScript
+var camera: Camera3D
+var screen: TextureRect
+var hud: Control
+var status: Label
+var quality: Button
+var music_button: Button
+var music: AudioStreamPlayer
+var heights := [144, 180, 240, 270, 360, 480, 540, 720]
+var quality_index := 1
+var move_id := -1
+var look_id := -1
+var touch_start := Vector2.ZERO
+var touch_move := Vector2.ZERO
+var yaw := 0.0
+var pitch := -0.06
+var pos := Vector3.ZERO      # feet position
+var velocity := Vector2.ZERO # horizontal, m/s
+var eye_y := 0.0
+var fps_timer := 0.0
+
+func _ready() -> void:
+	view = SubViewport.new()
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.size = Vector2i(390, 180)
+	add_child(view)
+	screen = TextureRect.new()
+	screen.texture = view.get_texture()
+	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen.stretch_mode = TextureRect.STRETCH_SCALE
+	screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world = WorldScript.new()
+	view.add_child(world)
+	camera = Camera3D.new()
+	camera.fov = 77
+	camera.near = 0.09
+	camera.far = 400
+	world.add_child(camera)
+	camera.current = true
+	reset_position()
+	_build_hud()
+	_start_music()
+	get_viewport().size_changed.connect(_resize)
+	_resize()
+	if not OS.has_feature("mobile"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func reset_position() -> void:
+	pos = Vector3(START.x, world.ground_height(START.x, START.y), START.y)
+	velocity = Vector2.ZERO
+	eye_y = pos.y + EYE_HEIGHT
+	_place_camera()
+
+func _place_camera() -> void:
+	camera.global_transform = Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), Vector3(pos.x, eye_y, pos.z))
+
+func _button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	hud.add_child(b)
+	b.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	return b
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Control.new()
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	status = Label.new()
+	status.add_theme_font_size_override("font_size", 17)
+	status.add_theme_color_override("font_shadow_color", Color.BLACK)
+	status.add_theme_constant_override("shadow_offset_x", 2)
+	status.add_theme_constant_override("shadow_offset_y", 2)
+	hud.add_child(status)
+	quality = _button("Quality: %dp" % heights[quality_index])
+	quality.pressed.connect(_cycle_quality)
+	music_button = _button("Music: on")
+	music_button.pressed.connect(_toggle_music)
+	var reticle := Label.new()
+	reticle.text = "·"
+	reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	reticle.add_theme_font_size_override("font_size", 25)
+	hud.add_child(reticle)
+	reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	reticle.offset_left = -12
+	reticle.offset_right = 12
+	reticle.offset_top = -12
+	reticle.offset_bottom = 12
+
+func _resize() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var h: int = heights[quality_index]
+	view.size = Vector2i(maxi(1, roundi(h * sz.x / maxf(1.0, sz.y))), h)
+	world.set_pixel_angle(camera.fov, h)
+	var margin_x := maxf(32.0, sz.x * 0.025)
+	var margin_y := maxf(20.0, sz.y * 0.03)
+	if OS.has_feature("mobile"):
+		var safe := DisplayServer.get_display_safe_area()
+		var window_size := DisplayServer.window_get_size()
+		if safe.size.x > 0 and window_size.x > 0:
+			margin_x = maxf(margin_x, float(window_size.x - safe.end.x) * sz.x / float(window_size.x) + 20.0)
+		if safe.size.y > 0 and window_size.y > 0:
+			margin_y = maxf(margin_y, float(safe.position.y) * sz.y / float(window_size.y) + 12.0)
+	var bw := maxf(200.0, sz.y * 0.30)
+	var bh := maxf(62.0, sz.y * 0.09)
+	quality.offset_right = -margin_x
+	quality.offset_left = -margin_x - bw
+	quality.offset_top = margin_y
+	quality.offset_bottom = margin_y + bh
+	quality.add_theme_font_size_override("font_size", roundi(bh * 0.35))
+	music_button.offset_right = -margin_x
+	music_button.offset_left = -margin_x - bw * 0.8
+	music_button.offset_top = margin_y + bh + 8
+	music_button.offset_bottom = margin_y + bh + 8 + maxf(44.0, bh * 0.70)
+	music_button.add_theme_font_size_override("font_size", roundi(bh * 0.26))
+	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
+
+func _cycle_quality() -> void:
+	quality_index = (quality_index + 1) % heights.size()
+	quality.text = "Quality: %dp" % heights[quality_index]
+	_resize()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and is_instance_valid(quality):
+		if quality.get_global_rect().has_point(event.position):
+			_cycle_quality()
+			get_viewport().set_input_as_handled()
+		elif music_button.get_global_rect().has_point(event.position):
+			_toggle_music()
+			get_viewport().set_input_as_handled()
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+		_cycle_quality()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		if event.keycode == KEY_F11 and not OS.has_feature("mobile"):
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		if event.keycode == KEY_F2:
+			_cycle_quality()
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		yaw -= event.relative.x * 0.0026
+		pitch -= event.relative.y * 0.0026
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not OS.has_feature("mobile"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48 and move_id < 0:
+				move_id = event.index
+				touch_start = event.position
+			elif look_id < 0:
+				look_id = event.index
+		else:
+			if event.index == move_id:
+				move_id = -1
+				touch_move = Vector2.ZERO
+			if event.index == look_id:
+				look_id = -1
+	if event is InputEventScreenDrag:
+		var scale_factor := 720.0 / maxf(360.0, get_viewport().get_visible_rect().size.y)
+		if event.index == move_id:
+			touch_move = ((event.position - touch_start) * scale_factor / 86.0).limit_length()
+		elif event.index == look_id:
+			yaw -= event.relative.x * 0.0032 * scale_factor
+			pitch -= event.relative.y * 0.0032 * scale_factor
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	var motion := touch_move
+	motion.x += float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	motion.y += float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		var id: int = pads[0]
+		var stick := Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
+		var look := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
+		if stick.length() > 0.15:
+			motion += stick
+		if look.length() > 0.15:
+			yaw -= look.x * delta * 2.8
+			pitch -= look.y * delta * 2.3
+		sprint = sprint or Input.is_joy_button_pressed(id, JOY_BUTTON_A)
+	pitch = clampf(pitch, -1.42, 1.42)
+	step(motion.limit_length(), sprint, delta)
+	fps_timer += delta
+	if fps_timer >= 0.4:
+		fps_timer = 0.0
+		status.text = "THE UNWRITTEN PATH - VOXEL PAINT TEST   |   %d FPS  •  %.1f ms\n%.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), pos.x, pos.z]
+
+# One movement step: accelerate toward the input direction, refuse ground that
+# is too steep, push out of tree trunks, follow the ground smoothly.
+func step(motion: Vector2, sprint: bool, delta: float) -> void:
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var wish := (right * motion.x - fwd * motion.y) * (7.0 if sprint else 4.1)
+	velocity = velocity.move_toward(wish, delta * 25.0)
+	var move := velocity * delta
+	if move.length_squared() > 0.0:
+		var here := world.ground_height(pos.x, pos.z)
+		for attempt in [move, Vector2(move.x, 0.0), Vector2(0.0, move.y)]:
+			var nx: float = pos.x + attempt.x
+			var nz: float = pos.z + attempt.y
+			var rise := world.ground_height(nx, nz) - here
+			if attempt.length() > 1e-6 and rise / attempt.length() < 1.1 and absf(nx) < 118.0 and absf(nz) < 118.0:
+				pos.x = nx
+				pos.z = nz
+				break
+		pos = world.push_out_of_trees(pos, 0.3)
+	pos.y = world.ground_height(pos.x, pos.z)
+	# Ease the eye over small bumps so walking does not jitter.
+	eye_y = lerpf(eye_y, pos.y + EYE_HEIGHT, 1.0 - exp(-delta * 18.0))
+	_place_camera()
+
+func _start_music() -> void:
+	music = AudioStreamPlayer.new()
+	add_child(music)
+	music.volume_db = -9.0
+	if ResourceLoader.exists("res://music/woodland.wav"):
+		var track := load("res://music/woodland.wav") as AudioStreamWAV
+		if track != null:
+			track.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			track.loop_begin = 0
+			track.loop_end = roundi(track.get_length() * track.mix_rate)
+			music.stream = track
+			music.play()
+	if music.stream == null:
+		music_button.text = "Music unavailable"
+
+func _toggle_music() -> void:
+	if music == null or music.stream == null:
+		return
+	if music.playing:
+		music.stop()
+		music_button.text = "Music: off"
+	else:
+		music.play()
+		music_button.text = "Music: on"

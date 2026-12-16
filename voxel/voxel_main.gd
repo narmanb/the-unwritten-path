@@ -53,6 +53,10 @@ var area_button: Button
 var smooth_view: SubViewport
 var smooth_rect: TextureRect
 var ground_button: Button
+const WIND_LEVELS := [["Off", 0.0], ["Light", 0.45], ["Breezy", 1.0], ["Stormy", 2.6]]
+var wind_level := 2
+var wind_button: Button
+var wind_time := 0.0
 var steady_ground := true
 var music: AudioStreamPlayer
 var heights := [144, 180, 240, 270, 360, 480, 540, 720]
@@ -122,6 +126,7 @@ func _ready() -> void:
 	reset_position()
 	_build_hud()
 	set_steady_ground(true)
+	set_wind_level(wind_level)
 	set_soft_mode(soft_mode)
 	set_near_level(near_level)
 	set_far_level(far_level)
@@ -178,6 +183,8 @@ func _build_hud() -> void:
 	smooth_button.pressed.connect(_cycle_smooth)
 	area_button = _button("Area: All")
 	area_button.pressed.connect(_cycle_area)
+	wind_button = _button("Wind: Breezy")
+	wind_button.pressed.connect(_cycle_wind)
 	ground_button = _button("Ground: steady")
 	ground_button.pressed.connect(_toggle_ground)
 	var reticle := Label.new()
@@ -212,12 +219,12 @@ func _resize() -> void:
 			margin_y = maxf(margin_y, float(safe.position.y) * sz.y / float(window_size.y) + 12.0)
 	# Four big buttons in a 2x2 grid in the top-right corner.
 	var bw := maxf(230.0, sz.y * 0.30)
-	var bh := maxf(70.0, sz.y * 0.105)
+	var bh := maxf(64.0, sz.y * 0.095)
 	var gap := maxf(10.0, sz.y * 0.012)
 	# The Near button sits under Soft and shows only with Even+Near.
 	# Near and Far show only with Even+Near; Area only while smoothing.
-	var grid := [[distance_button, quality], [near_button, far_button], [smooth_button, area_button], [ground_button, music_button]]
-	for row in range(4):
+	var grid := [[distance_button, quality], [near_button, far_button], [smooth_button, area_button], [wind_button, ground_button], [null, music_button]]
+	for row in range(5):
 		for col in range(2):
 			var b: Button = grid[row][col]
 			if b == null:
@@ -257,6 +264,9 @@ func _input(event: InputEvent) -> void:
 		elif area_button.visible and area_button.get_global_rect().has_point(event.position):
 			_cycle_area()
 			get_viewport().set_input_as_handled()
+		elif wind_button.get_global_rect().has_point(event.position):
+			_cycle_wind()
+			get_viewport().set_input_as_handled()
 		elif ground_button.get_global_rect().has_point(event.position):
 			_toggle_ground()
 			get_viewport().set_input_as_handled()
@@ -282,6 +292,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_smooth()
 		if event.keycode == KEY_F8 and area_button.visible:
 			_cycle_area()
+		if event.keycode == KEY_F9:
+			_cycle_wind()
 		if event.keycode == KEY_F4:
 			_toggle_ground()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -329,6 +341,7 @@ func _process(delta: float) -> void:
 		sprint = sprint or Input.is_joy_button_pressed(id, JOY_BUTTON_A)
 	pitch = clampf(pitch, -1.42, 1.42)
 	step(motion.limit_length(), sprint, delta)
+	set_wind_time(wind_time + delta)
 	fps_timer += delta
 	if fps_timer >= 0.4:
 		fps_timer = 0.0
@@ -449,3 +462,16 @@ func set_steady_ground(on: bool) -> void:
 
 func _toggle_ground() -> void:
 	set_steady_ground(not steady_ground)
+
+# Wind in the trees: 0 Off, 1 Light, 2 Breezy (default), 3 Stormy.
+func set_wind_level(n: int) -> void:
+	wind_level = n
+	world.dab_material.set_shader_parameter("wind_strength", WIND_LEVELS[n][1])
+	wind_button.text = "Wind: " + WIND_LEVELS[n][0]
+
+func _cycle_wind() -> void:
+	set_wind_level((wind_level + 1) % WIND_LEVELS.size())
+
+func set_wind_time(t: float) -> void:
+	wind_time = fmod(t, 3600.0)
+	world.dab_material.set_shader_parameter("wind_time", wind_time)

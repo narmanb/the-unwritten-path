@@ -27,6 +27,7 @@ func _pose(i: int) -> void:
 	main.pos = Vector3(x, main.world.ground_height(x, z), z)
 	main.eye_y = main.pos.y + main.EYE_HEIGHT
 	main._place_camera()
+	main.set_wind_time(float(arg("t0", "0")) + i / float(arg("fps", "60")))
 
 func _process(_delta: float) -> bool:
 	if main == null or not main.is_node_ready():
@@ -38,6 +39,7 @@ func _process(_delta: float) -> bool:
 		main.set_soft_mode(int(arg("soft", "3")))
 		main.set_near_level(int(arg("near", "1")))
 		main.set_far_level(int(arg("far", "0")))
+		main.set_wind_level(int(arg("wind", "2")))
 		main.set_smooth(int(arg("smooth", "0")), int(arg("area", "0")))
 		for k in ["graze_columns", "graze_color"]:
 			if args.has(k):

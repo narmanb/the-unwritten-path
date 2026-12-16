@@ -253,7 +253,7 @@ hc.astype("<f4").tofile("voxel/maps/height.f32")
 # ---------------------------------------------------------------- tree strokes
 # Every tree is a cloud of brush-stroke dabs in a real 3D crown shape. One
 # record per dab, laid out as Godot's MultiMesh buffer: 12 floats transform
-# (identity basis, origin = dab centre), 4 colour, 4 custom (stroke direction
+# (identity basis, origin = dab centre), 4 colour (alpha = wind sway weight), 4 custom (stroke direction
 # xyz, stroke length; negative = narrow bark stroke). Dabs are grouped in 32 m chunks so off-screen chunks
 # are culled; dabs_index.txt lists the chunk record counts in file order.
 def ground(x, z):
@@ -474,6 +474,19 @@ for (x, z, kind, sc, yaw, seed) in trees:
         td /= np.linalg.norm(td, axis=1, keepdims=True)
         # Negative length marks a narrow bark stroke for the dab shader.
         recs.append(np.concatenate([tp, tc, td, -(0.55 * sc ** 0.5) * np.ones((n_trunk, 1))], 1))
+    # Wind sway weight per stroke (stored as the colour's alpha): 0 at the
+    # trunk base, rising with height, more toward the crown's outer edge;
+    # bark sways less than leaves.
+    allpos = np.concatenate([q[:, 0:3] for q in recs])
+    tree_h = max(allpos[:, 1].max() - gy, 0.5)
+    reach = max(np.hypot(allpos[:, 0] - x, allpos[:, 2] - z).max(), 0.5)
+    for q in range(len(recs)):
+        rq = recs[q]
+        hgt = np.clip((rq[:, 1] - gy) / tree_h, 0, 1)
+        out = np.hypot(rq[:, 0] - x, rq[:, 2] - z) / reach
+        w = np.clip(hgt ** 1.6 + 0.35 * out * hgt, 0, 1)
+        w = np.where(rq[:, 9] < 0, w * 0.6, w)
+        recs[q] = np.concatenate([rq, w[:, None]], 1)
     key = (int(np.floor((x + HALF) / 32)), int(np.floor((z + HALF) / 32)))
     chunks.setdefault(key, []).extend(recs)
 
@@ -485,7 +498,7 @@ for key in sorted(chunks):
     m = np.zeros((n, 20), np.float32)
     m[:, 0] = 1; m[:, 5] = 1; m[:, 10] = 1
     m[:, 3] = rec[:, 0]; m[:, 7] = rec[:, 1]; m[:, 11] = rec[:, 2]
-    m[:, 12:15] = np.clip(rec[:, 3:6], 0, 1); m[:, 15] = 1
+    m[:, 12:15] = np.clip(rec[:, 3:6], 0, 1); m[:, 15] = rec[:, 10]  # alpha = wind sway weight
     m[:, 16:19] = rec[:, 6:9]; m[:, 19] = rec[:, 9]
     buf.append(m)
     index.append((key[0], key[1], n))

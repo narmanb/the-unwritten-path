@@ -259,3 +259,27 @@ code; 0.18.9 contains all of 0.18.8.)
 Strokes: 161,090; `dabs.f32` about 12.9 MB.
 
 ![Pine undersides and cypresses](voxel-0189-cypress-undersides.png)
+
+## 0.18.10: wind in the trees
+
+Owner request: animate the trees with wind.
+
+- **Sway weight per stroke** (generator; stored in the stroke colour's alpha,
+  so the file layout is unchanged): 0 at the trunk base, rising with height
+  (height^1.6) and toward the crown's outer edge; bark 0.6x.
+- **Motion** (`voxel/dabs.gdshader`, vertex only), times the sway weight:
+  - lean downwind, 0.12-0.62 m at Breezy, driven by
+  - gusts: broad waves travelling downwind across the valley, so nearby trees
+    move together and gusts visibly pass through the grove;
+  - rocking: two slow sine terms whose phase shifts along the wind;
+  - flutter: a small fast shake per stroke (0.07 m), only within 12-30 m.
+  - Distant trees fade out of the motion from 35 to 80 m (sub-pixel motion
+    there would only shimmer).
+- **Wind** button (F9): Off, Light (0.45), Breezy (1.0, default), Stormy (2.6).
+
+Standing still on the trail (240p, 48 frames at 24 fps): pixels changing per
+frame 1.7% (Breezy), 3.3% (Stormy 2.0 in the check; final Stormy is 2.6).
+Phone speed not measured; the extra vertex work is small next to the strokes'
+existing billboard maths.
+
+![Stormy wind, 8 frames across 2 s](voxel-01810-wind-strip.png)

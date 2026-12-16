@@ -212,3 +212,30 @@ Buttons are a 4x2 grid (each at least 70 px, 10.5% of screen height).
 ![Far settings](voxel-0187-far-levels.png)
 
 ![Smooth and Area](voxel-0187-smooth.png)
+
+## 0.18.8: better trees
+
+Owner feedback: the trees with egg-shaped leaves look like leaves floating in
+the air; you can see through them. (Retro Diffusion was discussed for later,
+for painted leaf-stroke textures; this version is procedural only.)
+
+Cause: each crown was one cloud of ~210 smooth oval strokes near the surface
+of one squashed ball, so gaps went straight through; and strokes right at the
+camera (standing beside a tree) grew into giant ovals.
+
+- **Umbrella pines** (`pine_canopy` in `tools/gen_voxel_maps.py`): 5-8 leaf
+  clumps forming a flat-bottomed dome, each on a bark branch from the trunk
+  top. Each clump has three layers: 6 big dark core strokes (fill the gaps),
+  26 surface strokes lit by the sun and the dome, 12 small bright top strokes
+  with more accent colours.
+- **Cypresses and bushes**: more deep strokes (24%), which are now 1.75x
+  longer and darker: a solid dark core.
+- **Stroke shape** (`voxel/dabs.gdshader`): leafy strokes have a ragged,
+  lobed edge that differs per stroke instead of a smooth egg; bark stays
+  smooth.
+- **Near camera**: strokes shrink away from 2.2 m to 0.35 m from the camera.
+
+Strokes: 155,690 (was 119,550); `dabs.f32` 12.5 MB (was 9.6 MB). Phone speed
+not measured.
+
+![Trees before and after](voxel-0188-trees.png)

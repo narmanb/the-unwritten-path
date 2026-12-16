@@ -278,6 +278,73 @@ def ramp(v, table):
     return table[i] * (1 - f) + table[i + 1] * f
 
 
+def pine_canopy(r, top, radii, sc, trunk_top_y, seed):
+    """Umbrella (stone) pine canopy: 5-8 leaf clumps on branches, forming a
+    flat-bottomed dome. Returns crown dab positions, colours, stroke
+    directions, lengths, and a list of bark records for the branches."""
+    R, H = radii[0], radii[1]
+    n_cl = int(r.integers(5, 9))
+    ang0 = r.random() * 6.2832
+    centres, crad = [], []
+    for k in range(n_cl):
+        if k == 0:
+            c = top + np.array([0.0, H * 0.15, 0.0])
+            cr = np.array([R * 0.5, H * 0.62, R * 0.5])
+        else:
+            a = ang0 + 6.2832 * (k - 1) / (n_cl - 1) + r.normal(0, 0.25)
+            rr = R * (0.48 + 0.24 * r.random())
+            c = top + np.array([np.cos(a) * rr, -H * 0.18 + H * 0.3 * r.random(), np.sin(a) * rr])
+            s_ = 0.38 + 0.12 * r.random()
+            cr = np.array([R * s_, H * (0.45 + 0.15 * r.random()), R * s_])
+        centres.append(c)
+        crad.append(cr)
+    base = 1.0 * sc ** 0.5
+    P, C, D, L = [], [], [], []
+    branches = []
+    for c, cr in zip(centres, crad):
+        # Layers: (count, depth range, length factor, brightness shift)
+        for count, d0, d1, lf, dv, upper in ((6, 0.0, 0.55, 1.9, -0.18, 0.0),
+                                             (26, 0.72, 1.0, 1.0, 0.0, 0.25),
+                                             (12, 0.9, 1.05, 0.55, 0.12, 1.0)):
+            u = r.normal(size=(count, 3))
+            u /= np.linalg.norm(u, axis=1, keepdims=True)
+            # Top-layer strokes sit on the upper half; most surface strokes too.
+            flip = r.random(count) < (0.5 + 0.5 * upper)
+            u[:, 1] = np.where(flip, np.abs(u[:, 1]), u[:, 1])
+            u[:, 1] = np.where(u[:, 1] < 0, u[:, 1] * 0.4, u[:, 1])  # flat underside
+            depth = d0 + (d1 - d0) * r.random(count)
+            off = u * depth[:, None] * cr
+            pos = c + off
+            # Light: mostly the whole canopy's dome, partly the clump's own.
+            dome = (pos - top) / np.array([R, H * 1.3, R])
+            nrm = 0.55 * dome / np.maximum(np.linalg.norm(dome, axis=1, keepdims=True), 1e-4) + 0.45 * u
+            nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-4)
+            light = np.clip(nrm @ SUN, -1, 1) * 0.5 + 0.5
+            under = 0.72 + 0.28 * smoothstep(-0.35, 0.3, nrm[:, 1])
+            v = (0.16 + 0.80 * light * (0.5 + 0.5 * depth)) * under + dv + r.normal(0, 0.07, count)
+            col = ramp(np.clip(v, 0.02, 0.98), RAMP)
+            acc = r.random(count) < (0.16 if dv > 0 else (0.08 if dv == 0 else 0.0))
+            col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55 * (0.6 + 0.6 * light[acc, None])
+            # Needle strokes fan out from the clump, almost level.
+            dd = np.stack([u[:, 0], u[:, 1] * 0.3 + 0.12, u[:, 2]], 1) + r.normal(0, 0.25, (count, 3))
+            dd /= np.maximum(np.linalg.norm(dd, axis=1, keepdims=True), 1e-4)
+            P.append(pos); C.append(col); D.append(dd)
+            L.append(base * lf * (0.75 + 0.5 * r.random(count)))
+        # Branch from the trunk top to the bottom of this clump.
+        a = np.array([top[0], trunk_top_y - 0.4 * sc, top[2]])
+        b = c - np.array([0.0, cr[1] * 0.35, 0.0])
+        seg = b - a
+        dist = np.linalg.norm(seg)
+        if dist > 0.6:
+            n = int(dist / 0.32) + 1
+            t = (np.arange(n) + 0.5) / n
+            bp = a + seg * t[:, None] + r.normal(0, 0.04, (n, 3))
+            bc = ramp(0.15 + 0.5 * r.random(n), BARK) * 0.85
+            bd = np.tile(seg / dist, (n, 1))
+            branches.append(np.concatenate([bp, bc, bd, -(0.42 * sc ** 0.5) * np.ones((n, 1))], 1))
+    return np.concatenate(P), np.concatenate(C), np.concatenate(D), np.concatenate(L), branches
+
+
 chunks = {}
 trng = np.random.default_rng(4242)
 for (x, z, kind, sc, yaw, seed) in trees:
@@ -299,42 +366,59 @@ for (x, z, kind, sc, yaw, seed) in trees:
     top = np.array([x + lean[0] * trunk_h, gy + trunk_h + (radii[1] * 0.75 if kind == 0 else radii[1]), z + lean[1] * trunk_h])
     if kind == 2:
         top[1] = gy + radii[1] * 0.75
-    # Crown dabs: mostly near the surface of the crown volume.
-    u = r.normal(size=(n_crown, 3))
-    u /= np.linalg.norm(u, axis=1, keepdims=True)
-    # Mostly at the crown surface; some deep, darker dabs fill the gaps.
-    depth = np.where(r.random(n_crown) < 0.18, 0.3 + 0.4 * r.random(n_crown), 0.74 + 0.26 * r.random(n_crown) ** 0.5)
-    if kind == 1:  # flame: narrower toward the top, pointed tip
-        u[:, 1] = r.random(n_crown) * 2 - 1
-        prof = np.clip(1 - (u[:, 1] + 1) / 2, 0, 1) ** 0.75 * 1.15
-        prof = np.minimum(prof, 1.0)
-        ring = r.normal(size=(n_crown, 2))
-        ring /= np.linalg.norm(ring, axis=1, keepdims=True)
-        off = np.stack([ring[:, 0] * prof * depth, u[:, 1], ring[:, 1] * prof * depth], 1) * radii
-        nrm = np.stack([ring[:, 0], 0.25 * np.ones(n_crown), ring[:, 1]], 1)
-    else:
-        if kind == 0:  # umbrella: flat underside, domed top, a few clumps
-            u[:, 1] = np.where(u[:, 1] < 0, u[:, 1] * 0.35, u[:, 1])
-        off = u * depth[:, None] * radii
-        nrm = u / radii * radii.mean()
-    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
-    pos = top + off
-    light = np.clip(nrm @ SUN, -1, 1) * 0.5 + 0.5
-    v = 0.12 + 0.78 * light * (0.45 + 0.55 * depth) + r.normal(0, 0.08, n_crown)
-    col = ramp(v, RAMP) * (0.92 + 0.16 * r.random())
-    acc = r.random(n_crown) < 0.13
-    col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55 * (0.6 + 0.6 * light[acc, None])
-    # Stroke directions: fans for pines, rising flames for cypresses.
     if kind == 0:
-        d = np.stack([off[:, 0], -0.15 * np.abs(off[:, 2]) * 0 + off[:, 1] * 0.2, off[:, 2]], 1)
-    elif kind == 1:
-        tang = np.stack([-off[:, 2], np.zeros(n_crown), off[:, 0]], 1)
-        d = np.array([0.0, 1.0, 0.0]) + tang * 0.9 * np.sin(off[:, 1] * 1.3 + seed % 7)[:, None]
+        # Umbrella pine: a flat canopy built from several leaf clumps, each
+        # held up by a branch. Every clump is painted in three layers: big
+        # dark core strokes (no see-through gaps), surface strokes shaded by
+        # the light, and small bright strokes on top.
+        pos, col, d, lens, branches = pine_canopy(r, top, radii, sc, gy + trunk_h, seed)
+        recs = [np.concatenate([pos, col, d, lens[:, None]], 1)]
+        recs.extend(branches)
+        n_crown = 0
     else:
-        d = np.cross(nrm, r.normal(size=(n_crown, 3)))
-    d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-4)
-    lens = dab_len * sc ** 0.5 * (0.75 + 0.5 * r.random(n_crown))
-    recs = [np.concatenate([pos, col, d, lens[:, None]], 1)]
+        recs = None
+        # Crown dabs: mostly near the surface of the crown volume.
+        u = r.normal(size=(n_crown, 3))
+        u /= np.linalg.norm(u, axis=1, keepdims=True)
+        # Mostly at the crown surface; some deep, darker dabs fill the gaps.
+        depth = np.where(r.random(n_crown) < 0.24, 0.15 + 0.5 * r.random(n_crown), 0.74 + 0.26 * r.random(n_crown) ** 0.5)
+        if kind == 1:  # flame: narrower toward the top, pointed tip
+            u[:, 1] = r.random(n_crown) * 2 - 1
+            prof = np.clip(1 - (u[:, 1] + 1) / 2, 0, 1) ** 0.75 * 1.15
+            prof = np.minimum(prof, 1.0)
+            ring = r.normal(size=(n_crown, 2))
+            ring /= np.linalg.norm(ring, axis=1, keepdims=True)
+            off = np.stack([ring[:, 0] * prof * depth, u[:, 1], ring[:, 1] * prof * depth], 1) * radii
+            nrm = np.stack([ring[:, 0], 0.25 * np.ones(n_crown), ring[:, 1]], 1)
+        else:
+            if kind == 0:  # umbrella: flat underside, domed top, a few clumps
+                u[:, 1] = np.where(u[:, 1] < 0, u[:, 1] * 0.35, u[:, 1])
+            off = u * depth[:, None] * radii
+            nrm = u / radii * radii.mean()
+        nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
+        pos = top + off
+        light = np.clip(nrm @ SUN, -1, 1) * 0.5 + 0.5
+        v = 0.12 + 0.78 * light * (0.45 + 0.55 * depth) + r.normal(0, 0.08, n_crown)
+        col = ramp(v, RAMP) * (0.92 + 0.16 * r.random())
+        acc = r.random(n_crown) < 0.13
+        col[acc] = col[acc] * 0.45 + ACCENT[r.integers(0, len(ACCENT), acc.sum())] * 0.55 * (0.6 + 0.6 * light[acc, None])
+        # Stroke directions: fans for pines, rising flames for cypresses.
+        if kind == 0:
+            d = np.stack([off[:, 0], -0.15 * np.abs(off[:, 2]) * 0 + off[:, 1] * 0.2, off[:, 2]], 1)
+        elif kind == 1:
+            tang = np.stack([-off[:, 2], np.zeros(n_crown), off[:, 0]], 1)
+            d = np.array([0.0, 1.0, 0.0]) + tang * 0.9 * np.sin(off[:, 1] * 1.3 + seed % 7)[:, None]
+        else:
+            d = np.cross(nrm, r.normal(size=(n_crown, 3)))
+        d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-4)
+    if recs is None:
+        lens = dab_len * sc ** 0.5 * (0.75 + 0.5 * r.random(n_crown))
+        # Deep strokes are the crown's dark core: bigger, so the crown reads
+        # as a solid mass instead of separate floating leaves.
+        core = depth < 0.72
+        lens[core] *= 1.75
+        col[core] *= 0.78
+        recs = [np.concatenate([pos, col, d, lens[:, None]], 1)]
     if n_trunk:
         tt = r.random(n_trunk)
         tp = np.stack([x + lean[0] * trunk_h * tt + r.normal(0, 0.06, n_trunk), gy + trunk_h * tt * 1.05, z + lean[1] * trunk_h * tt + r.normal(0, 0.06, n_trunk)], 1)

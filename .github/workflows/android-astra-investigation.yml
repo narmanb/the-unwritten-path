@@ -17,8 +17,8 @@ jobs:
     env:
       APK: build/the-unwritten-path-astra-v016.apk
       EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.astra
-      EXPECTED_VERSION_CODE: '17'
-      EXPECTED_VERSION_NAME: '0.16.1'
+      EXPECTED_VERSION_CODE: '18'
+      EXPECTED_VERSION_NAME: '0.16.2'
     steps:
       - uses: actions/checkout@v4
       - name: Configure Godot
@@ -60,6 +60,13 @@ jobs:
           godot --headless --path . --script res://tools/test_astra.gd 2>&1 | tee /tmp/astra.log
           grep -q 'Astra checks PASSED' /tmp/astra.log
           if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed|FAIL:' /tmp/astra.log; then exit 1; fi
+      - name: Validate smooth camera motion
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --path . --fixed-fps 120 --script res://tools/test_smooth_camera.gd 2>&1 | tee /tmp/camera.log
+          grep -q 'Smooth camera checks PASSED' /tmp/camera.log
+          if grep -E 'SCRIPT ERROR|Parse Error|FAIL:' /tmp/camera.log; then exit 1; fi
       - name: Export APK
         shell: bash
         run: |
@@ -106,9 +113,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Experimental v0.16 - Astra band investigation
           body: |
-            Separately installable experiment ("Unwritten Path - Astra Test", com.narmanb.unwrittenpath.exp.astra, 0.16.1).
+            Separately installable experiment ("Unwritten Path - Astra Test", com.narmanb.unwrittenpath.exp.astra, 0.16.2).
             Default look unchanged (Painted / Close Grain / 180p / Ground Original / Motion Native).
-            Motion button: Native / Even / Even 2. See docs/astra-v016/ASTRA_REPORT.md on the experimental branch for the test sequence.
+            Motion button: Native / Even / Even 2. Camera button: Standard / Smooth. See docs/astra-v016/ASTRA_REPORT.md on the experimental branch for the test sequence.
             Not a production build; main is unchanged.
           prerelease: true
           make_latest: false

@@ -3,8 +3,9 @@
 Baseline: `main` = `71c3752ba4019ed105fc6db8639972906f2d3c63` (v0.13, build #17), re-verified on 2026-12-15.
 Branch: `experimental/astra-v016-band-investigation` (new). `main`, `experimental/v014-irregular-grain-gemini`,
 `experimental/v014-pixel-reconstruction` and all other refs are untouched.
-APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.1 (17).
-0.16.0 (16) was the first test build (Motion: Native / Even). 0.16.1 adds **Even 2**; see §8.
+APK: package `com.narmanb.unwrittenpath.exp.astra`, label "Unwritten Path - Astra Test", 0.16.2 (18).
+0.16.0 (16) was the first test build (Motion: Native / Even). 0.16.1 (17) added **Even 2** (§8).
+0.16.2 (18) adds an opt-in **Camera: Smooth** setting (§9).
 
 Reference images the owner supplied are in `references/`. The motion videos (36 MB, and the owner's later
 Even test video) are not committed.
@@ -37,7 +38,8 @@ Status: strong evidence in real OpenGL captures, plus the same signature in the 
 Owner's phone test of Even (0.16.0): "Definitely better, it's still there but I think this is an improvement."
 The owner's Even video measures about half the stripe strength of the earlier Native video (§8.1). The residual
 is partly caused by Even's own offset pattern; Even 2 removes that cause (§8.2–8.4). Even 2 is **not verified on
-the device**.
+the device**. Camera: Smooth (0.16.2, §9) targets the other half of the mechanism: the 60 Hz step shown twice on
+a 120 Hz screen. It is also not verified on the device.
 
 ## 2. Method
 
@@ -159,13 +161,18 @@ The trail measure in §3.3 was not affected, and it showed roughly a halving, no
 * `valley.gd`: `set_grain_motion()`. `main.gd`: Motion button (touch; controller right-stick click; desktop
   F6) cycles Native / Even / Even 2. The status line shows "EVEN MOTION" or "EVEN 2 MOTION". Visible Art / Ground
   cycles are reduced as requested (ids unchanged).
-* `export_presets.cfg`, `project.godot`: Astra package id, label, 0.16.1 (17).
+* 0.16.2: `main.gd` Camera button (touch; controller Back/View; desktop F7): Standard / Smooth, default
+  Standard. Standard runs exactly the old code path. Smooth makes the camera a top-level node that is redrawn
+  every frame between the last two physics positions, and applies look input every frame (§9). The status line
+  shows "SMOOTH CAMERA" when on.
+* `export_presets.cfg`, `project.godot`: Astra package id, label, 0.16.2 (18).
 * `tools/astra_capture.gd`, `tools/astra_analyze.py`, `tools/test_astra.gd`: harness, metrics and wiring test.
+  `tools/test_smooth_camera.gd`: frame-by-frame camera motion check at a fixed 120 fps (also run in CI).
 * `.github/workflows/android-astra-investigation.yml`: branch-only build, separate signing cache, package
   verification and a uniquely named prerelease. `.github/workflows/android.yml` is unchanged.
 
-**To return to the preferred Native look:** leave Motion on Native (the default), or simply open the normal
-app. The Astra build installs alongside it and does not replace it.
+**To return to the preferred Native look:** leave Motion on Native and Camera on Standard (the defaults), or
+simply open the normal app. The Astra build installs alongside it and does not replace it.
 
 ## 5. Validation
 
@@ -177,6 +184,9 @@ app. The Astra build installs alongside it and does not replace it.
 | real-GL shader compile, Painted/Classic/Modern × Native/Even/Even 2 | no errors |
 | Native bit-identical to v0.13 | yes, every capture compared (§3.4); re-checked in 0.16.1 (Close Grain, Fixed Grain, Art Off) |
 | 0.16.1 Even bit-identical to 0.16.0 Even | yes (Close Grain, Fixed Grain, Art Off, 30 frames each) |
+| 0.16.2 Native capture after the camera change | bit-identical (Close Grain, 10 frames) |
+| `tools/test_astra.gd` camera checks | PASSED: default Standard, Smooth on/off, halfway interpolation, same view direction, Standard restored |
+| `tools/test_smooth_camera.gd` (headless, fixed 120 fps, 60 Hz physics) | PASSED. Standard: the camera moved on 20 of 40 frames, 0.068 m each. Smooth: it moved on all 40 frames, 0.034 m each. Distance walked is the same (1.370 vs 1.367 m). Smooth lags the player's eye by at most 0.068 m (one physics step) |
 | relative shader cost (llvmpipe, 1080p internal) | no measurable difference (≈60 s/60 frames either way; Even vs Even 2: 53.3–53.6 s per 40-frame run, both); **not** an Android measurement |
 | Android | not run here; see CI run and owner test |
 
@@ -191,8 +201,10 @@ app. The Astra build installs alongside it and does not replace it.
 * Even 2 still leaves a small, measurable stripe in Close Grain (§8.3). Independent offsets cannot make every
   row's persistence identical for layers with only a few texels per pixel.
 * World-anchored variation (stepped light, wash tile switching, canopy shadow, terrain slope) is untouched.
-* The 60 Hz physics step shown at 120 Hz (each position twice) is part of the mechanism. It was left as is to
-  keep gameplay unchanged. Moving the camera every frame would shift the stripes but not remove them.
+* The 60 Hz physics step shown at 120 Hz (each position twice) is part of the mechanism. Camera: Smooth (§9)
+  addresses it without touching gameplay physics, at the cost of up to one physics step of view lag. On a
+  60 Hz screen Smooth only adds that lag.
+* Camera: Smooth is verified in engine tests and desktop captures only. Android frame pacing is not verified.
 
 ## 7. Owner phone test (no tools needed)
 
@@ -204,6 +216,9 @@ app. The Astra build installs alongside it and does not replace it.
    Tap it once more for **Even 2** (EVEN 2 MOTION) and walk it a third time. Another tap returns to Native.
 5. Repeat steps 3–4 with Art: Fixed Grain, then while looking down a little. If a controller is connected, also try sprinting (A). Touch has no sprint, but a shorter push of the move thumb walks slower, which also moves the bands.
 6. Stand still and compare a screenshot in each mode (Native, Even, Even 2) at the same spot.
+7. Tap **Camera** so it reads Smooth (the status line shows SMOOTH CAMERA), then repeat step 3 with Motion
+   Native and then with Even 2. Also check that looking around and walking still feel right: Smooth is
+   up to one physics step (about 17 ms) behind. Tap Camera again to return to Standard.
 
 What the outcomes mean:
 
@@ -327,10 +342,48 @@ existing brushwork.
 
 ### 8.6 Remaining options (not built)
 
-* **Camera interpolation to every displayed frame.** The phone shows each 60 Hz position twice at 120 fps.
-  Drawing the camera at interpolated positions would halve the per-frame flow, leave fewer stripe rows on screen
-  and remove the doubled-frame judder. Gameplay physics would be unchanged, but the view would lag by up to one
-  physics step (about 17 ms) and motion would feel smoother. That change of feel is the owner's call.
+* **Camera interpolation to every displayed frame.** Built in 0.16.2 at the owner's request; see §9.
 * **Art Off near field:** see 8.5. It would cost some crispness of chunky near strokes.
 * **Larger offset range:** this would further weaken the Close Grain residual, but it scrambles stills more.
   Not recommended under the look-first rule.
+
+## 9. Camera: Smooth (0.16.2)
+
+The owner asked for the camera interpolation from §8.6 as a separate on/off test.
+
+**What it does.** Physics stays at 60 Hz: walking, collision, ledge steps and speed are unchanged. With Camera:
+Smooth, the camera no longer rides the player body. Every frame it is drawn at the point between the player's
+last two physics positions that the frame's timing calls for (`Engine.get_physics_interpolation_fraction()`). It
+is therefore up to one physics step (about 17 ms) behind the body. Respawns snap without interpolation. Touch and
+mouse look is applied every frame instead of at the next physics step. Controller look is integrated every frame
+at the same rate per second. Camera: Standard (default) runs the unchanged code, and the capture tool's Native
+output is unchanged.
+
+**Why it helps.** On a 120 Hz screen Standard shows each 60 Hz position twice, so the image jumps by a whole
+physics step every other frame. Smooth moves half as far every frame. Calm stripes sit at rows whose movement per
+displayed frame is a whole number of pixels. At walking speed, the lower half of the screen moves up to about
+3.4 px per step with Standard, which gives calm rows at 1, 2 and 3 px. With Smooth it moves up to about 1.7 px per
+frame, so only the 1 px row is left.
+
+Real trail, Painted, captured with 0.034 m per frame (Smooth at 120 fps) against 0.068 m per update (Standard).
+Stripe amplitude, rows 112–166, each cell path centre / right bank:
+
+| art / motion | Camera Standard | Camera Smooth |
+|---|---|---|
+| Close Grain, Native | .049 / .022 | **.026 / .011** |
+| Close Grain, Even | .020 / .012 | .017 / .006 |
+| Close Grain, Even 2 | .016 / .005 | **.014 / .004** |
+| Fixed Grain, Native | .037 / .018 | **.015 / .014** |
+| Fixed Grain, Even | .009 / .008 | .005 / .010 |
+| Fixed Grain, Even 2 | .004 / .003 | **.003 / .002** |
+
+The average busy level is unchanged (Close Grain centre .52 vs .54 Native), so the shimmer keeps its character.
+`evidence/smooth-camera-busy-map-close-grain.png` shows three calm bands across the path with Native and the
+Standard camera, one with Smooth, and a nearly uniform field with Even 2 plus Smooth.
+
+On the flat lab plane, the flow-locked measure of §8.2 is unreliable when the flow is below one pixel per frame,
+which is most of the screen with Smooth. It is not used for this comparison.
+
+**Costs and risks.** The camera lags by up to one physics step. The view moves more smoothly, which changes the
+feel of motion even with Native textures. The GPU renders the same number of frames as before. It is not verified
+on Android, where uneven frame pacing could make the interpolation less even than in the fixed-rate test.

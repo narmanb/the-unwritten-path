@@ -101,6 +101,29 @@ func _run() -> void:
 	check(restored_ok, "no flat materials left after restore")
 	main.grain_motion = 0
 	main._apply_motion()
+	# Camera: Standard by default (camera rides the player as before); Smooth
+	# detaches it and draws it between the last two physics positions.
+	check(not main.smooth_camera and not main.camera.top_level, "default Camera Standard")
+	check(main.camera_button.text == "Camera: Standard", "camera button label")
+	check(main.camera.position.is_equal_approx(Vector3(0, 1.62, 0)), "standard camera at eye height on the player")
+	main.yaw = 0.7
+	main.pitch = -0.3
+	main.player.rotation.y = main.yaw
+	main.camera.rotation.x = main.pitch
+	var standard_basis: Basis = main.camera.global_transform.basis
+	main._toggle_camera()
+	check(main.smooth_camera and main.camera.top_level and main.camera_button.text == "Camera: Smooth", "Smooth camera on")
+	main.eye_prev = Vector3(1, 2, 3)
+	main.eye_curr = Vector3(1, 2, 2.932)
+	var mid: Transform3D = main.smooth_camera_transform(0.5)
+	check(mid.origin.is_equal_approx(Vector3(1, 2, 2.966)), "smooth camera interpolates halfway, got %s" % str(mid.origin))
+	check(mid.basis.is_equal_approx(standard_basis), "smooth camera faces the same way as standard")
+	main._toggle_camera()
+	check(not main.smooth_camera and not main.camera.top_level, "back to Camera Standard")
+	check(main.camera.position.is_equal_approx(Vector3(0, 1.62, 0)) and is_equal_approx(main.camera.rotation.x, -0.3), "standard camera restored on the player")
+	check(main.camera.global_transform.basis.is_equal_approx(standard_basis), "standard camera orientation restored")
+	main.yaw = 0.0
+	main.pitch = -0.08
 	# Shaders expose the uniforms (compile-time presence).
 	for path in ["res://painterly.gdshader", "res://classic.gdshader", "res://surface.gdshader"]:
 		var sh: Shader = load(path)

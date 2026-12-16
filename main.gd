@@ -36,6 +36,15 @@ const VISIBLE_GROUND_IDS = [0,3,4]
 const MOTION_NAMES = ["Native", "Even", "Even 2"]
 var grain_motion := 0
 var motion_button: Button
+# Astra camera test. Standard = the camera moves with the 60 Hz physics step,
+# so a 120 Hz screen shows every position twice. Smooth = the camera is drawn
+# every frame between the last two physics positions (up to one physics step
+# behind) and look input is applied every frame. Player physics is unchanged.
+const EYE_HEIGHT := 1.62
+var smooth_camera := false
+var camera_button: Button
+var eye_prev := Vector3.ZERO
+var eye_curr := Vector3.ZERO
 const EFFECT_NAMES = ["Off", "Soft Painted", "Dreamy", "Brushwork", "Near 72p", "Near Paint", "Close Grain", "Calm Distance", "FX Check", "Seamless Grain", "Fixed Grain"]
 const ART_EFFECT = preload("res://art_canvas.gdshader")
 var style_mode := 0
@@ -83,6 +92,7 @@ func _ready() -> void:
 	_apply_effect()
 	_apply_style()
 	_apply_motion()
+	camera_button.text = "Camera: Standard"
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -146,6 +156,11 @@ func _build_hud() -> void:
 	hud.add_child(motion_button)
 	motion_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	motion_button.pressed.connect(_cycle_motion)
+	camera_button = Button.new()
+	camera_button.focus_mode = Control.FOCUS_NONE
+	hud.add_child(camera_button)
+	camera_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	camera_button.pressed.connect(_toggle_camera)
 	var hint := Label.new()
 	hint.text = "WASD / stick · mouse / right stick · Shift / A sprint"
 	if OS.has_feature("mobile"):
@@ -217,6 +232,11 @@ func _resize() -> void:
 	motion_button.offset_top = sampling_button.offset_bottom + 8
 	motion_button.offset_bottom = motion_button.offset_top + bh
 	motion_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
+	camera_button.offset_right = -margin_x
+	camera_button.offset_left = -margin_x - bw * 1.12
+	camera_button.offset_top = motion_button.offset_bottom + 8
+	camera_button.offset_bottom = camera_button.offset_top + bh
+	camera_button.add_theme_font_size_override("font_size", roundi(bh * 0.30))
 	status.position = Vector2(maxf(26.0, sz.x * 0.025), margin_y)
 
 func _cycle_quality() -> void:
@@ -245,6 +265,9 @@ func _input(event: InputEvent) -> void:
 		elif motion_button.get_global_rect().has_point(event.position):
 			_cycle_motion()
 			get_viewport().set_input_as_handled()
+		elif camera_button.get_global_rect().has_point(event.position):
+			_toggle_camera()
+			get_viewport().set_input_as_handled()
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_Y:
 			_cycle_quality()
@@ -256,6 +279,8 @@ func _input(event: InputEvent) -> void:
 			_cycle_sampling()
 		elif event.button_index == JOY_BUTTON_RIGHT_STICK:
 			_cycle_motion()
+		elif event.button_index == JOY_BUTTON_BACK:
+			_toggle_camera()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -274,6 +299,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_sampling()
 		if event.keycode == KEY_F6:
 			_cycle_motion()
+		if event.keycode == KEY_F7:
+			_toggle_camera()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.0026
 		pitch -= event.relative.y * 0.0026
@@ -312,7 +339,7 @@ func _physics_process(delta: float) -> void:
 		var look := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
 		if stick.length() > 0.15:
 			motion += stick
-		if look.length() > 0.15:
+		if look.length() > 0.15 and not smooth_camera:
 			yaw -= look.x * delta * 2.8
 			pitch -= look.y * delta * 2.3
 		sprint = sprint or Input.is_joy_button_pressed(id, JOY_BUTTON_A)
@@ -326,7 +353,8 @@ func _physics_process(delta: float) -> void:
 			motion.x += 1.0
 	pitch = clampf(pitch, -1.42, 1.42)
 	player.rotation.y = yaw
-	camera.rotation.x = pitch
+	if not smooth_camera:
+		camera.rotation.x = pitch
 	if effect_view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 		effect_material.set_shader_parameter("camera_pitch", pitch)
 	motion = motion.limit_length()
@@ -345,14 +373,51 @@ func _physics_process(delta: float) -> void:
 		if not player.test_move(player.global_transform, Vector3.UP * 0.35) and not player.test_move(raised, horizontal):
 			player.global_position.y += 0.35
 	player.move_and_slide()
+	var respawned := false
 	if absf(player.position.x) > 96 or absf(player.position.z) > 96 or player.position.y < -12:
 		player.position = Vector3(19, world.mesh_height(19, 54) + 0.2, 54)
 		player.velocity = Vector3.ZERO
+		respawned = true
+	eye_prev = eye_curr
+	eye_curr = player.global_position + Vector3.UP * EYE_HEIGHT
+	if respawned:
+		eye_prev = eye_curr
 	fps_timer += delta
 	if fps_timer >= 0.4:
 		fps_timer = 0
 		world.update_painted_lod(player.global_position)
-		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode]) + (" / " + str(MOTION_NAMES[grain_motion]) + " motion" if grain_motion > 0 else "")).to_upper(), player.position.x, player.position.z]
+		status.text = "THE UNWRITTEN PATH   |   %d FPS  •  %.1f ms\n%s  /  %.0f, %.0f" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second()), (str(STYLE_NAMES[style_mode]) + " / " + str(EFFECT_NAMES[effect_mode]) + (" / " + str(MOTION_NAMES[grain_motion]) + " motion" if grain_motion > 0 else "") + (" / smooth camera" if smooth_camera else "")).to_upper(), player.position.x, player.position.z]
+
+# Smooth camera only: draw the eye between the last two physics positions.
+func _process(delta: float) -> void:
+	if not smooth_camera:
+		return
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		var id: int = pads[0]
+		var look := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
+		if look.length() > 0.15:
+			yaw -= look.x * delta * 2.8
+			pitch -= look.y * delta * 2.3
+	pitch = clampf(pitch, -1.42, 1.42)
+	camera.global_transform = smooth_camera_transform(Engine.get_physics_interpolation_fraction())
+	if effect_view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+		effect_material.set_shader_parameter("camera_pitch", pitch)
+
+func smooth_camera_transform(fraction: float) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0)), eye_prev.lerp(eye_curr, clampf(fraction, 0.0, 1.0)))
+
+func _toggle_camera() -> void:
+	smooth_camera = not smooth_camera
+	camera.top_level = smooth_camera
+	if smooth_camera:
+		eye_curr = player.global_position + Vector3.UP * EYE_HEIGHT
+		eye_prev = eye_curr
+		camera.global_transform = smooth_camera_transform(1.0)
+	else:
+		camera.position = Vector3(0, EYE_HEIGHT, 0)
+		camera.rotation = Vector3(pitch, 0, 0)
+	camera_button.text = "Camera: %s" % ("Smooth" if smooth_camera else "Standard")
 
 func _start_music() -> void:
 	music = AudioStreamPlayer.new()

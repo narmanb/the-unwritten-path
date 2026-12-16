@@ -2,7 +2,8 @@
 
 Branch `experimental/v017-van-gogh`, started from the Astra test at 0.16.3 (`e6b07ab`, Motion Even 2 by
 default). `main` and every other branch are unchanged.
-APK: package `com.narmanb.unwrittenpath.exp.vangogh`, label "Unwritten Path - Van Gogh Test", 0.17.0 (20).
+APK: package `com.narmanb.unwrittenpath.exp.vangogh`, label "Unwritten Path - Van Gogh Test", 0.17.1 (21).
+0.17.0 (20) had the sky and colour pass only. 0.17.1 (21) paints the whole world in strokes (below).
 It installs beside the main game and the Astra test.
 
 ## What it is
@@ -24,6 +25,15 @@ on Painted. Van Gogh draws the same Painted world, with two changes:
    slight contrast. It is an exact 1:1 pass at the game's internal resolution, so the pixel grid is
    unchanged. It stays on with every Art preset.
 
+3. **World strokes** (0.17.1, `painterly.gdshader`, `van_gogh` uniform). Every surface is repainted
+   as brush strokes anchored to the world, so they stay put as you walk. Each stroke is one dab of the
+   surface's own local colour (the material's colour at the stroke centre, slightly varied, leaning
+   warm or cool, with a darker edge). Directions follow the form: along the trail on the path, rolling
+   swirls in the grass, flame-like and rising in foliage, vertical on trunks, short and nearly
+   horizontal on stone. Stroke size follows distance (about four pixels apart everywhere) in
+   power-of-two world sizes that cross-fade, so strokes do not pop or shrink below a pixel. Fog is
+   reduced to 55% in this style so distant strokes keep their colour.
+
 Leaving the style restores the painted panorama sky and turns the pass off; `tools/test_vangogh.gd`
 checks this (run in CI).
 
@@ -33,11 +43,17 @@ checks this (run in CI).
 
 Captures: real OpenGL (Mesa llvmpipe), 180p internal resolution, Art Close Grain, shown at 2×.
 
+![Van Gogh 0.17.1: whole world in strokes](van-gogh-world.png)
+
+Walking the trail (real OpenGL, 180p, Motion Even 2, 30 frames, `best_shift_map` at 0.07): share of
+the picture that changes between frames 0.51 in Painted vs 0.17 in Van Gogh; path-centre stripe
+amplitude 0.0085 vs 0.0068. The strokes are larger than pixels, so they do not scintillate the way
+fine grain does.
+
 ## Not done yet
 
-- Strokes that follow the shape of things (along the path, flame-like in trees) on the ground and
-  trees; the world keeps the Painted grain.
 - Dark blue broken outlines; impasto highlights.
+- Water, and the Art presets other than the colour pass, are not stroke-painted.
 - Not measured on Android. The sky shader evaluates 18 candidate strokes per sky pixel; at 180p that
   is at most about 70,000 pixels.
 

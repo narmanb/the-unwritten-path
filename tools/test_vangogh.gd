@@ -32,6 +32,10 @@ func _run() -> void:
 	check(main.screen.texture == main.effect_view.get_texture(), "Van Gogh colour pass active")
 	check(bool(main.effect_material.get_shader_parameter("van_gogh")), "van_gogh uniform set")
 	check(main.world.style_mode == 0, "Van Gogh draws the Painted world")
+	var all_on := true
+	for m in main.world._active_solid_materials():
+		all_on = all_on and bool(m.get_shader_parameter("van_gogh"))
+	check(all_on, "every world material paints strokes")
 	# Every visible Art preset keeps the colour pass on.
 	for i in range(4):
 		main._cycle_effect()
@@ -41,6 +45,10 @@ func _run() -> void:
 	check(main.style_mode == 0, "cycles back to Painted")
 	check(env.sky.sky_material == painted_sky, "painted sky restored")
 	check(not bool(main.effect_material.get_shader_parameter("van_gogh")), "van_gogh uniform cleared")
+	var all_off := true
+	for m in main.world._active_solid_materials():
+		all_off = all_off and not bool(m.get_shader_parameter("van_gogh"))
+	check(all_off, "world strokes off again in Painted")
 	check(main.screen.texture == main.view.get_texture(), "Painted draws the 3D view directly again")
 	var names := []
 	for u in (load("res://vangogh_sky.gdshader") as Shader).get_shader_uniform_list():

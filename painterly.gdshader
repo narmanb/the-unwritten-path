@@ -20,6 +20,8 @@ uniform int astra_diag = 0;
 // shifted flows. 2 = Even 2: independent hashed offsets per pixel, with no
 // such row-to-row structure. Same offset range, gate and still statistics.
 uniform int grain_motion = 0;
+// Van Gogh test style: repaint each surface as world-anchored brush strokes.
+uniform bool van_gogh = false;
 vec2 even_offset(vec2 fc){
 	if(grain_motion==2){
 		vec3 p3=fract(vec3(fc.xyx)*vec3(.1031,.1030,.0973));
@@ -40,6 +42,16 @@ vec2 jit(vec2 u,float k,vec4 o,vec2 s){
 }
 varying highp vec3 wp;
 varying highp vec3 wn;
+vec2 vg_hash2(vec2 q){
+	vec3 p3=fract(vec3(q.xyx)*vec3(.1031,.1030,.0973));
+	p3+=dot(p3,p3.yzx+33.33);
+	return fract((p3.xx+p3.yz)*p3.zy);
+}
+float vg_noise(vec2 q){
+	vec2 i=floor(q),f=fract(q);
+	f=f*f*(3.0-2.0*f);
+	return mix(mix(vg_hash2(i).x,vg_hash2(i+vec2(1,0)).x,f.x),mix(vg_hash2(i+vec2(0,1)).x,vg_hash2(i+vec2(1)).x,f.x),f.y);
+}
 vec3 pigment(float tile,vec2 uv){
 	vec2 px=(vec2(mod(tile,4.0),floor(tile/4.0))*128.0+floor(fract(uv)*128.0)+.5)/512.0;
 	return textureLod(atlas,px,0.0).rgb;
@@ -86,6 +98,42 @@ vec3 terrain_sample(float tile,vec2 uv,float distance_m){
 	vec3 a=mix(calm_pigment(tile,uv-shift,low),calm_pigment(tile,uv-shift,high),fract(lod));
 	vec3 b=mix(calm_pigment(tile,uv+shift,low),calm_pigment(tile,uv+shift,high),fract(lod));
 	return mix(raw_color,(a+b)*.5,amount);
+}
+// Van Gogh strokes on a surface. q: surface coordinates in metres;
+// cell: stroke spacing in metres; base_dir: main stroke direction in q;
+// swirl: how strongly a world noise field bends it. Returns the colour of the
+// topmost covering stroke (rgb) and coverage (a); colour is the material's own
+// local colour at the stroke centre, mapped through uv_of (q -> uv Jacobian).
+vec4 vg_strokes(vec2 q,float cell,vec2 base_dir,float swirl,float tile,vec2 uv,mat2 uv_of,float lod,float level){
+	vec2 g=floor(q/cell);
+	float best=-1.0;
+	vec4 out_c=vec4(0.0);
+	for(int j=-1;j<=1;j++){
+		for(int i=-1;i<=1;i++){
+			vec2 cl=g+vec2(float(i),float(j));
+			vec2 r=vg_hash2(cl+level*57.0);
+			vec2 c=(cl+r)*cell;
+			float a=(vg_noise(c*.21+level*3.1)-.5)*6.2832*swirl;
+			vec2 dir=normalize(base_dir*cos(a)+vec2(-base_dir.y,base_dir.x)*sin(a));
+			vec2 o=q-c;
+			float along=dot(o,dir)/(cell*1.6);
+			float across=dot(o,vec2(-dir.y,dir.x))/(cell*.48);
+			across-=along*along*.8*(r.x-.5);
+			float shape=along*along+across*across;
+			if(shape<1.0&&r.y>best){
+				best=r.y;
+				vec3 col=calm_pigment(tile,uv+uv_of*(c-q),lod);
+				float jit=vg_hash2(cl*1.7+level*13.0).x;
+				col*=.86+.30*jit;
+				// Each stroke leans warm (yellow/orange) or cool (blue/green).
+				float tint=vg_hash2(cl*2.3+level*7.0).y;
+				col*=mix(vec3(.86,.96,1.16),vec3(1.14,1.04,.80),tint);
+				col*=1.0-.13*smoothstep(.55,1.0,shape);
+				out_c=vec4(col,1.0);
+			}
+		}
+	}
+	return out_c;
 }
 void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
@@ -249,6 +297,48 @@ void fragment(){
 		vec3 stable=mix(base_filtered,broad_filtered,.25+smoothstep(24.0,125.0,d)*.35);
 		c=mix(c,stable,.90*smoothstep(26.0,48.0,d));
 	}
+	if(van_gogh && kind!=10){
+		// Surface coordinates in metres and their per-pixel size.
+		vec2 q=plane;
+		vec2 dir=vec2(0.0,1.0);
+		float swirl=.35;
+		bool flat_top=abs(n.y)>.63;
+		if(kind==0){
+			if(flat_top){
+				// Along the trail on the path, rolling swirls in the grass.
+				float px=mix(17.0+sin(p.z*.052)*6.0,22.0,1.0-smoothstep(-46.0,-22.0,p.z));
+				float on_path=1.0-smoothstep(1.4,3.2,abs(p.x-px));
+				vec2 along_path=normalize(vec2(.312*cos(p.z*.052),1.0));
+				dir=normalize(mix(vec2(1.0,.35),along_path,on_path));
+				swirl=mix(.55,.12,on_path);
+			}else{dir=vec2(.25,1.0);swirl=.3;}
+		}else if(kind==1||kind==6){
+			// Flame-like strokes rising through the foliage.
+			dir=flat_top?vec2(.6,.8):vec2(.15,1.0);swirl=.45;
+		}else if(kind==2){dir=vec2(0.0,1.0);swirl=.12;q=vec2((p.x+p.z*.73),p.y);}
+		else if(kind==3||kind==7){dir=flat_top?vec2(1.0,.3):vec2(1.0,.08);swirl=.12;}
+		else if(kind==4||kind==9){dir=vec2(0.0,1.0);swirl=.25;}
+		else{dir=vec2(.8,.6);swirl=.5;}
+		dir=normalize(dir);
+		vec2 qx=dFdx(q),qy=dFdy(q);
+		vec2 ux=dFdx(uv),uy=dFdy(uv);
+		float det=qx.x*qy.y-qx.y*qy.x;
+		mat2 uv_of=abs(det)>1e-9?mat2(ux,uy)*inverse(mat2(qx,qy)):mat2(0.0);
+		// Strokes about five pixels apart at every distance, in power-of-two
+		// world sizes blended across levels so nothing pops or shimmers.
+		float mpp=max(sqrt(abs(det)),max(length(qx),length(qy))*.25);
+		mpp=max(mpp,1e-4);
+		float lvl=log2(mpp*4.0/.05);
+		float l0=floor(lvl);
+		float cell0=.05*exp2(l0);
+		vec4 s0=vg_strokes(q,cell0,dir,swirl,tile,uv,uv_of,2.0,l0);
+		vec4 s1=vg_strokes(q,cell0*2.0,dir,swirl,tile,uv,uv_of,2.0,l0+1.0);
+		float t=fract(lvl);
+		vec3 under=mix(c,calm_pigment(tile,uv,3.0),.5)*.82;
+		vec3 a0=mix(under,s0.rgb,s0.a);
+		vec3 a1=mix(under,s1.rgb,s1.a);
+		c=mix(a0,a1,smoothstep(.2,.8,t));
+	}
 	c*=instance_col*tone;
 	float paint_light=clamp((tone-.55)*1.8,0.0,1.0);
 	c=mix(c*vec3(.76,.85,1.14),c*vec3(1.16,1.06,.82),paint_light);
@@ -261,6 +351,7 @@ void fragment(){
 	float far_mix=smoothstep(18.0,85.0,d);
 	float density=mix(kind==8?.0068:.0090,kind==8?.0047:.0056,far_mix);
 	float fog=clamp(1.0-exp(-d*density),0.0,.79);
+	if(van_gogh){fog*=.55;}
 	vec3 haze=mix(vec3(.32,.39,.46),vec3(.44,.48,.56),clamp((p.y+2.0)/50.0,0.0,1.0));
 	haze=mix(haze,vec3(.36,.41,.53),smoothstep(30.0,220.0,d)*.68);
 	ALBEDO=clamp(mix(c,haze,fog),vec3(0.0),vec3(1.0));

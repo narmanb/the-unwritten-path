@@ -17,8 +17,8 @@ jobs:
     env:
       APK: build/the-unwritten-path-vangogh-v017.apk
       EXPECTED_PACKAGE: com.narmanb.unwrittenpath.exp.vangogh
-      EXPECTED_VERSION_CODE: '20'
-      EXPECTED_VERSION_NAME: '0.17.0'
+      EXPECTED_VERSION_CODE: '21'
+      EXPECTED_VERSION_NAME: '0.17.1'
     steps:
       - uses: actions/checkout@v4
       - name: Configure Godot
@@ -120,8 +120,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Experimental v0.17 - Van Gogh style
           body: |
-            Separately installable experiment ("Unwritten Path - Van Gogh Test", com.narmanb.unwrittenpath.exp.vangogh, 0.17.0).
-            Starts on the usual Painted look. Tap Style until it reads "Style: Van Gogh" for the swirling stroke sky and Van Gogh colour pass.
+            Separately installable experiment ("Unwritten Path - Van Gogh Test", com.narmanb.unwrittenpath.exp.vangogh, 0.17.1).
+            Starts on the usual Painted look. Tap Style until it reads "Style: Van Gogh" for a whole world painted in brush strokes, a swirling stroke sky and Van Gogh colour.
             Built on the Astra 0.16.3 test (Motion Even 2 by default). See docs/vangogh-v017/VAN_GOGH.md on the experimental branch.
             Not a production build; main is unchanged.
           prerelease: true

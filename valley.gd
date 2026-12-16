@@ -634,3 +634,5 @@ func set_van_gogh(enabled: bool) -> void:
 	van_gogh = enabled
 	if is_instance_valid(scene_environment) and scene_environment.sky != null:
 		scene_environment.sky.sky_material = van_gogh_sky if enabled else sky_material
+	for key in classic_materials:
+		(classic_materials[key] as ShaderMaterial).set_shader_parameter("van_gogh", enabled)

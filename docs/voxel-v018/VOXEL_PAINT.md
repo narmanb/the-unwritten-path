@@ -283,3 +283,31 @@ Phone speed not measured; the extra vertex work is small next to the strokes'
 existing billboard maths.
 
 ![Stormy wind, 8 frames across 2 s](voxel-01810-wind-strip.png)
+
+## 0.18.11: sky swirl and a real lake
+
+Owner request: add the sky swirl and lake shimmer; the lake "didn't look like
+a lake at all", it needs depth.
+
+- **Sky swirl** (`vangogh_sky.gdshader`, `swirl` uniform, off by default so
+  the polygon Van Gogh style is unchanged): every stroke glides along the
+  flow field from half a cell behind to half a cell ahead on its own
+  staggered 7 s cycle, painted over by fresher strokes as it fades. The sky
+  keeps flowing around its eddies and the sun with no accumulating
+  distortion and no holes. About 5% of sky pixels change per 1/8 s.
+- **Lake** (`water_color` in `voxel/terrain.gdshader`):
+  - The generator writes `voxel/maps/lake_depth.f32` (512 x 512, metres).
+    The basin floor is clamped at 0 m, so the real depth is at most 0.7 m;
+    for shading the depth is shaped as a bowl, up to about 4.6 m in the middle.
+  - Colour by depth: sandy fringe at the shore, turquoise shallows, deep
+    ultramarine in the middle; 15% of the old painted strokes kept.
+  - Ripples: lens-shaped dashes in rows across the wind, rows waving and
+    drifting downwind at slightly different speeds; faded out by 25-90 m.
+  - Sky reflection, mostly at grazing angles (Fresnel-like).
+  - Sun glints: on about half of the dashes, where the slightly tilted dash
+    mirrors the sun, twinkling; not within 5 m (they read as white slabs up
+    close).
+- The **Wind** button drives these too: Off stills trees, sky and lake;
+  Light / Breezy / Stormy speed up the lake ripples (0.78 / 1.0 / 1.64).
+
+![Lake and sky swirl](voxel-01811-lake-sky.png)

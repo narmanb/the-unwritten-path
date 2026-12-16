@@ -93,6 +93,10 @@ flat = box_blur(h, 20)
 h = np.where(path_d < path_w + 2.5, h + (flat - 0.08 - h) * smoothstep(path_w + 2.5, path_w * 0.6, path_d), h)
 # Small painted relief: a few centimetres of tufts so the ground has voxel steps.
 h += (value_noise(300, 120) - 0.5) * 0.10 * ~on_path
+# Water depth (metres) under the lake surface, kept for the water shading.
+# The basin floor is clamped at 0 m, so shape the depth as a bowl for the
+# shading: shallow at the shore, about 4.5 m in the middle.
+lake_depth = np.where(lake_d < 1.05, np.maximum(WATER - h, (1.0 - lake_d) * 4.5 * (0.85 + 0.3 * fbm(12, 2, 75))), 0.0)
 h = np.where(lake, WATER, h)
 
 # ---------------------------------------------------------------- trees
@@ -250,6 +254,11 @@ enc = np.stack([(q >> 8).astype(np.uint8), (q & 255).astype(np.uint8), np.where(
 Image.fromarray(enc).save("voxel/maps/height.png")
 # The game reads heights from this raw float32 file (row = z, column = x).
 hc.astype("<f4").tofile("voxel/maps/height.f32")
+# Lake depth at 0.5 m (512 x 512 float32): 0 outside the water.
+ld = box_blur(lake_depth, 2).reshape(512, 4, 512, 4).mean(axis=(1, 3))
+ld = np.where(lake.reshape(512, 4, 512, 4).any(axis=(1, 3)), np.maximum(ld, 0.05), 0.0)
+ld.astype("<f4").tofile("voxel/maps/lake_depth.f32")
+print("lake depth max %.2f m" % ld.max())
 # ---------------------------------------------------------------- tree strokes
 # Every tree is a cloud of brush-stroke dabs in a real 3D crown shape. One
 # record per dab, laid out as Godot's MultiMesh buffer: 12 floats transform

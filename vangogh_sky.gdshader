@@ -4,6 +4,13 @@ shader_type sky;
 // creams and yellows. Strokes are fixed to the sky, not to the screen; the
 // whole field drifts and turns very slowly.
 uniform float drift = 1.0;
+// Swirl: every stroke glides along the flow (half a cell behind to half a
+// cell ahead) on its own staggered cycle, fading in and out, so the sky keeps
+// flowing around its eddies and the sun without the pattern ever smearing.
+// sky_time < 0 = use the engine clock.
+uniform float swirl = 0.0;          // 0 off, 1 normal
+uniform float swirl_period = 7.0;   // seconds per stroke cycle
+uniform float sky_time = -1.0;
 
 const vec3 SUN_DIR = vec3(-0.65, 0.42, -0.63);
 
@@ -75,7 +82,8 @@ void sky() {
 		// Reflections/radiance only: a cheap static gradient.
 		COLOR = mix(vec3(0.80, 0.80, 0.66), vec3(0.24, 0.38, 0.68), clamp(d.y * 1.6, 0.0, 1.0));
 	} else {
-		float t = TIME * drift;
+		float now = sky_time >= 0.0 ? sky_time : TIME;
+		float t = now * drift;
 		vec2 p = to_plane(d);
 		vec2 sun_p = to_plane(normalize(SUN_DIR));
 		vec3 col = vec3(0.0);
@@ -92,12 +100,18 @@ void sky() {
 					vec2 r = hash2(cell + float(layer) * 91.0);
 					vec2 c = (cell + r - float(layer) * vec2(0.5, 0.37)) * CELL;
 					vec2 dir = flow(c, sun_p, t);
+					float life = 1.0;
+					if (swirl > 0.0) {
+						float ph = fract(now / swirl_period + hash1(cell * 3.1 + float(layer) * 7.0));
+						c += dir * (ph - 0.5) * CELL * 0.95 * swirl;
+						life = sin(ph * 3.14159);
+					}
 					vec2 q = p - c;
 					float along = dot(q, dir) / (CELL * 1.55);
 					float across = dot(q, vec2(-dir.y, dir.x)) / (CELL * 0.42);
 					across -= along * along * 0.9 * (r.x - 0.5);
 					float shape = along * along + across * across;
-					float prio = r.y + float(layer) * 0.2;
+					float prio = swirl > 0.0 ? life + r.y * 0.15 : r.y + float(layer) * 0.2;
 					if (shape < 1.0 && prio > best) {
 						best = prio;
 						edge = smoothstep(0.55, 1.0, shape);

@@ -24,6 +24,11 @@ uniform vec3 sun_dir = vec3(-0.65, 0.42, -0.63);
 uniform vec3 haze_color : source_color = vec3(0.70, 0.71, 0.88);
 uniform float haze_density = 0.0026;
 uniform bool debug_sides = false;
+// Lake: water depth in metres (0 = dry), 0.5 m texels over the whole map.
+uniform sampler2D lake_tex : filter_linear, repeat_disable;
+uniform float water_time = 0.0;     // seconds, set by the game
+uniform float water_motion = 1.0;   // ripple drift and glint twinkle (0 = still)
+uniform vec2 water_wind = vec2(0.8, 0.6);
 // Ground seen at a shallow angle is squashed on screen: a column or paint
 // texel that is 3 pixels wide may be under 1 pixel tall, and then it
 // flickers as you walk. graze > 0 sizes columns and colour by that squashed
@@ -40,6 +45,48 @@ void vertex() {
 
 int level_at(float t, float squash) {
 	return clamp(int(floor(log2(max(t * lod_pixel_angle * column_px * squash / cell, 1e-6)))), 0, max_level);
+}
+
+float whash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Painted water: colour from depth (sandy shallows, turquoise, deep
+// ultramarine), horizontal ripple dashes drifting with the wind, the sky
+// reflected more at grazing angles, and sun glints twinkling on the dashes.
+vec3 water_color(vec3 painted, vec3 hp, vec3 rd, float depth, float t) {
+	vec3 c = mix(vec3(0.42, 0.68, 0.60), vec3(0.16, 0.42, 0.62), smoothstep(0.05, 1.2, depth));
+	c = mix(c, vec3(0.07, 0.14, 0.42), smoothstep(0.9, 3.8, depth));
+	c = mix(vec3(0.74, 0.70, 0.50), c, smoothstep(0.04, 0.35, depth));
+	c = mix(c, painted, 0.15);
+	// Ripple dashes in rows across the wind; rows wave and drift downwind.
+	vec2 w = normalize(water_wind);
+	vec2 q = vec2(dot(hp.xz, w), dot(hp.xz, vec2(-w.y, w.x)));
+	float tm = water_time * water_motion;
+	q.y += 0.07 * sin(q.x * 1.3 + tm * 1.1);
+	float row = floor(q.y / 0.3);
+	float along = q.x - tm * (0.25 + 0.15 * whash(vec2(row, 3.0))) + whash(vec2(row, 1.0)) * 9.0;
+	float wcell = floor(along / 1.15);
+	float hv = whash(vec2(row, wcell));
+	float f = fract(along / 1.15);
+	float v = fract(q.y / 0.3);
+	// Lens-shaped dash: tapered ends, thin gaps between the rows.
+	float dash = smoothstep(0.0, 0.25, f) * smoothstep(1.0, 0.7, f) * smoothstep(0.0, 0.3, v) * smoothstep(1.0, 0.7, v);
+	float near = 1.0 - smoothstep(25.0, 90.0, t);
+	vec3 tint = hv > 0.6 ? vec3(0.78, 0.86, 0.92) : (hv < 0.28 ? vec3(0.12, 0.22, 0.52) : c);
+	c = mix(c, tint, dash * 0.42 * near * smoothstep(0.1, 0.6, depth));
+	// Sky reflection, stronger at grazing angles; dashes tilt it a little.
+	vec3 n = normalize(vec3((hv - 0.5) * 0.12 * dash, 1.0, (whash(vec2(wcell, row)) - 0.5) * 0.12 * dash));
+	vec3 r = reflect(rd, n);
+	vec3 sky = mix(vec3(0.86, 0.85, 0.66), vec3(0.40, 0.58, 0.82), smoothstep(0.0, 0.35, r.y));
+	float fres = 0.04 + 0.6 * pow(1.0 - abs(rd.y), 6.0);
+	c = mix(c, sky, fres * 0.6);
+	// Sun glints: twinkling bright dabs where a dash mirrors the sun.
+	float sdot = max(dot(r, normalize(sun_dir)), 0.0);
+	float twinkle = 0.5 + 0.5 * sin(tm * 2.6 + hv * 40.0);
+	float sparkle = step(0.55, whash(vec2(wcell * 1.7, row * 2.3)));
+	c += vec3(1.0, 0.93, 0.70) * pow(sdot, 140.0) * twinkle * dash * sparkle * 1.4 * smoothstep(5.0, 14.0, t);
+	return c;
 }
 
 void fragment() {
@@ -122,6 +169,10 @@ void fragment() {
 		vec2 uv = (hp.xz + half_size) / (float(map_size) * cell);
 		float lod = clamp(log2(max(t * pixel_angle * 1.5 * pow(slope, graze_color) / color_texel, 1e-6)), 0.0, 9.0);
 		col = textureLod(color_tex, uv, lod).rgb;
+		float depth = texture(lake_tex, uv).r;
+		if (depth > 0.0) {
+			col = water_color(col, hp, rd, depth, t);
+		}
 	} else {
 		// Column sides take the ground colour where the ray meets them (just
 		// inside the column), shaded by which way they face.

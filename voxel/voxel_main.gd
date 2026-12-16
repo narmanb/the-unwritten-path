@@ -463,10 +463,14 @@ func set_steady_ground(on: bool) -> void:
 func _toggle_ground() -> void:
 	set_steady_ground(not steady_ground)
 
-# Wind in the trees: 0 Off, 1 Light, 2 Breezy (default), 3 Stormy.
+# Wind: 0 Off, 1 Light, 2 Breezy (default), 3 Stormy.
+# The wind also drives the sky swirl and the lake ripples; Off stills all.
 func set_wind_level(n: int) -> void:
 	wind_level = n
-	world.dab_material.set_shader_parameter("wind_strength", WIND_LEVELS[n][1])
+	var k: float = WIND_LEVELS[n][1]
+	world.dab_material.set_shader_parameter("wind_strength", k)
+	world.terrain_material.set_shader_parameter("water_motion", 0.0 if k == 0.0 else 0.6 + 0.4 * k)
+	world.sky_material.set_shader_parameter("swirl", 0.0 if k == 0.0 else 1.0)
 	wind_button.text = "Wind: " + WIND_LEVELS[n][0]
 
 func _cycle_wind() -> void:
@@ -475,3 +479,5 @@ func _cycle_wind() -> void:
 func set_wind_time(t: float) -> void:
 	wind_time = fmod(t, 3600.0)
 	world.dab_material.set_shader_parameter("wind_time", wind_time)
+	world.terrain_material.set_shader_parameter("water_time", wind_time)
+	world.sky_material.set_shader_parameter("sky_time", wind_time)

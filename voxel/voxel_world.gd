@@ -9,6 +9,9 @@ const CELL := 0.25
 const HALF := MAP_SIZE * CELL * 0.5
 const TERRAIN_SHADER = preload("res://voxel/terrain.gdshader")
 const DAB_SHADER = preload("res://voxel/dabs.gdshader")
+const LAKE_SIZE := 512
+var sky_material: ShaderMaterial
+var lake_texture: ImageTexture
 const SKY_SHADER = preload("res://vangogh_sky.gdshader")
 const SUN_DIR := Vector3(-0.65, 0.42, -0.63)
 
@@ -57,9 +60,10 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
-	var sky_mat := ShaderMaterial.new()
-	sky_mat.shader = SKY_SHADER
-	sky.sky_material = sky_mat
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = SKY_SHADER
+	sky_material.set_shader_parameter("swirl", 1.0)
+	sky.sky_material = sky_material
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.7, 0.7, 0.7)
@@ -79,6 +83,12 @@ func _terrain() -> void:
 	terrain_material.set_shader_parameter("cell", CELL)
 	terrain_material.set_shader_parameter("max_height", max_height + 0.5)
 	terrain_material.set_shader_parameter("sun_dir", SUN_DIR)
+	# Lake depth (metres, 512 x 512 over the map) for the water shading.
+	var lake_bytes := FileAccess.get_file_as_bytes("res://voxel/maps/lake_depth.f32")
+	if lake_bytes.size() == LAKE_SIZE * LAKE_SIZE * 4:
+		var lake_img := Image.create_from_data(LAKE_SIZE, LAKE_SIZE, false, Image.FORMAT_RF, lake_bytes)
+		lake_texture = ImageTexture.create_from_image(lake_img)
+		terrain_material.set_shader_parameter("lake_tex", lake_texture)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2, 2)
 	terrain = MeshInstance3D.new()

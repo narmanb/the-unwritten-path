@@ -82,7 +82,10 @@ func _run() -> void:
 	check(main.wind_button.text == "Wind: Stormy" and is_equal_approx(w.dab_material.get_shader_parameter("wind_strength"), 2.6), "Wind button goes to Stormy")
 	main._cycle_wind()
 	check(main.wind_button.text == "Wind: Off" and w.dab_material.get_shader_parameter("wind_strength") == 0.0, "wind can be switched off")
+	check(w.sky_material.get_shader_parameter("swirl") == 0.0 and w.terrain_material.get_shader_parameter("water_motion") == 0.0, "Wind Off stills the sky and the lake")
 	main.set_wind_level(2)
+	check(w.sky_material.get_shader_parameter("swirl") == 1.0 and w.terrain_material.get_shader_parameter("water_motion") > 0.0, "wind swirls the sky and moves the lake")
+	check(w.lake_texture != null and w.lake_texture.get_width() == 512, "lake depth map loaded")
 	var t0: float = main.wind_time
 	main._process(0.1)
 	check(main.wind_time > t0, "wind time advances")

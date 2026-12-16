@@ -159,3 +159,21 @@ and for bigger buttons.
   Quality was 9% and the others about 6%).
 
 ![Even (top) vs Even+Near (bottom)](voxel-0185-even-vs-evennear.png)
+
+## 0.18.6: Near strength button
+
+Owner request: put the Even+Near variations on their own button that appears
+when Soft is on Even+Near. The **Near** button (F5) sits under Soft and
+cycles the close-up softening on top of Even (3x3 and 4x4 soft blocks,
+given as fully on up to / gone by, in metres):
+
+| Near | 3x3 blocks | 4x4 blocks |
+| --- | --- | --- |
+| Light | 3 / 8 | - |
+| Medium (default, = 0.18.5) | 5 / 14 | - |
+| Strong | 8 / 22 | - |
+| Wide | 12 / 35 | - |
+| Bold | 8 / 22 | 3 / 8 |
+| Boldest | 12 / 35 | 5 / 14 |
+
+![Near strengths](voxel-0186-near-levels.png)

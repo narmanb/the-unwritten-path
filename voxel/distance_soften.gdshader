@@ -5,7 +5,9 @@ shader_type spatial;
 //                   distance, which is already coarse; far stays as rendered.
 //   mode 2 "Even":  the whole picture in soft 2x2 blocks.
 //   mode 3 "Far":   close stays sharp, distance goes to 2x2 then 3x3 blocks.
-//   mode 4 "Even+Near": Even everywhere, plus bigger 3x3 blocks close up.
+//   mode 4 "Even+Near": Even everywhere, plus bigger blocks close up: 3x3
+//                   (near3) and optionally 4x4 (near4), each given as
+//                   (fully on up to, gone by) in metres; gone by 0 = off.
 // Uses the real scene depth: block pixels only blend with pixels at a similar
 // distance, so a tree's edge never smears into the hills behind it. Drawn as
 // one full-screen pass after the world.
@@ -14,6 +16,8 @@ render_mode unshaded, cull_disabled, fog_disabled, depth_test_disabled, depth_dr
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
 uniform int mode = 4;
+uniform vec2 near3 = vec2(5.0, 14.0);
+uniform vec2 near4 = vec2(0.0, 0.0);
 uniform float softness = 0.85;   // 0 = crisp blocks, 1 = averaged blocks
 uniform float sky_dist = 52.0;   // the sky counts as this far away
 
@@ -34,7 +38,7 @@ void fragment() {
 	ivec2 p = ivec2(FRAGCOORD.xy);
 	vec3 col = texelFetch(screen_tex, p, 0).rgb;
 	float dist = view_dist(texelFetch(depth_tex, p, 0).r, p, size, INV_PROJECTION_MATRIX);
-	float w2, w3;
+	float w2, w3, w4 = 0.0;
 	if (mode == 1) {
 		w2 = 1.0 - smoothstep(14.0, 34.0, dist);
 		w3 = 1.0 - smoothstep(3.5, 9.0, dist);
@@ -43,19 +47,20 @@ void fragment() {
 		w3 = 0.0;
 	} else if (mode == 4) {
 		w2 = 1.0;
-		w3 = 1.0 - smoothstep(5.0, 14.0, dist);
+		w3 = 1.0 - smoothstep(near3.x, near3.y, dist);
+		if (near4.y > 0.0) w4 = 1.0 - smoothstep(near4.x, near4.y, dist);
 	} else {
 		w2 = smoothstep(7.0, 26.0, dist);
 		w3 = smoothstep(45.0, 90.0, dist);
 	}
-	for (int b = 2; b <= 3; b++) {
-		float wb = b == 2 ? w2 : w3;
+	for (int b = 2; b <= 4; b++) {
+		float wb = b == 2 ? w2 : (b == 3 ? w3 : w4);
 		if (wb <= 0.0) continue;
 		ivec2 o = (p / b) * b;
 		vec3 sum = vec3(0.0);
 		float wsum = 0.0;
-		for (int j = 0; j < 3; j++) {
-			for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 4; j++) {
+			for (int i = 0; i < 4; i++) {
 				if (i >= b || j >= b) continue;
 				ivec2 q = clamp(o + ivec2(i, j), ivec2(0), size - 1);
 				// Blend only with pixels at a similar distance (no halos).

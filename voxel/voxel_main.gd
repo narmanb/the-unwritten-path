@@ -22,6 +22,17 @@ var soften: MeshInstance3D
 const SOFT_NAMES := ["Sharp", "Near", "Even", "Even+Near", "Far"]
 const SOFT_SHADER_MODES := [0, 1, 2, 4, 3]
 var soft_mode := 3
+# Even+Near strengths: name, 3x3 blocks (full to, gone by), 4x4 blocks.
+const NEAR_LEVELS := [
+	["Light", Vector2(3, 8), Vector2.ZERO],
+	["Medium", Vector2(5, 14), Vector2.ZERO],
+	["Strong", Vector2(8, 22), Vector2.ZERO],
+	["Wide", Vector2(12, 35), Vector2.ZERO],
+	["Bold", Vector2(8, 22), Vector2(3, 8)],
+	["Boldest", Vector2(12, 35), Vector2(5, 14)],
+]
+var near_level := 1
+var near_button: Button
 var ground_button: Button
 var steady_ground := true
 var music: AudioStreamPlayer
@@ -76,6 +87,8 @@ func _ready() -> void:
 	reset_position()
 	_build_hud()
 	set_steady_ground(true)
+	set_soft_mode(soft_mode)
+	set_near_level(near_level)
 	_start_music()
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -118,6 +131,8 @@ func _build_hud() -> void:
 	music_button.pressed.connect(_toggle_music)
 	distance_button = _button("Soft: Even+Near")
 	distance_button.pressed.connect(_toggle_distance)
+	near_button = _button("Near: Medium")
+	near_button.pressed.connect(_cycle_near)
 	ground_button = _button("Ground: steady")
 	ground_button.pressed.connect(_toggle_ground)
 	var reticle := Label.new()
@@ -150,10 +165,13 @@ func _resize() -> void:
 	var bw := maxf(230.0, sz.y * 0.30)
 	var bh := maxf(78.0, sz.y * 0.115)
 	var gap := maxf(10.0, sz.y * 0.012)
-	var grid := [[distance_button, quality], [ground_button, music_button]]
-	for row in range(2):
+	# The Near button sits under Soft and shows only with Even+Near.
+	var grid := [[distance_button, quality], [near_button, ground_button], [null, music_button]]
+	for row in range(3):
 		for col in range(2):
 			var b: Button = grid[row][col]
+			if b == null:
+				continue
 			b.offset_right = -margin_x - float(1 - col) * (bw + gap)
 			b.offset_left = b.offset_right - bw
 			b.offset_top = margin_y + float(row) * (bh + gap)
@@ -177,6 +195,9 @@ func _input(event: InputEvent) -> void:
 		elif distance_button.get_global_rect().has_point(event.position):
 			_toggle_distance()
 			get_viewport().set_input_as_handled()
+		elif near_button.visible and near_button.get_global_rect().has_point(event.position):
+			_cycle_near()
+			get_viewport().set_input_as_handled()
 		elif ground_button.get_global_rect().has_point(event.position):
 			_toggle_ground()
 			get_viewport().set_input_as_handled()
@@ -194,6 +215,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cycle_quality()
 		if event.keycode == KEY_F3:
 			_toggle_distance()
+		if event.keycode == KEY_F5 and near_button.visible:
+			_cycle_near()
 		if event.keycode == KEY_F4:
 			_toggle_ground()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -302,6 +325,17 @@ func set_soft_mode(m: int) -> void:
 	if m != 0:
 		(soften.material_override as ShaderMaterial).set_shader_parameter("mode", SOFT_SHADER_MODES[m])
 	distance_button.text = "Soft: " + SOFT_NAMES[m]
+	near_button.visible = m == 3
+
+func set_near_level(n: int) -> void:
+	near_level = n
+	var mat := soften.material_override as ShaderMaterial
+	mat.set_shader_parameter("near3", NEAR_LEVELS[n][1])
+	mat.set_shader_parameter("near4", NEAR_LEVELS[n][2])
+	near_button.text = "Near: " + NEAR_LEVELS[n][0]
+
+func _cycle_near() -> void:
+	set_near_level((near_level + 1) % NEAR_LEVELS.size())
 
 func _toggle_distance() -> void:
 	set_soft_mode((soft_mode + 1) % SOFT_NAMES.size())

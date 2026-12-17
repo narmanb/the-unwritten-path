@@ -20,11 +20,21 @@ was changed.
 * Pigment motion on, still camera: per 10 Hz tick 8–11 % of pixels change by
   more than 2/255 but only 0.03–0.09 % by more than 0.1 (gentle re-touching,
   not flicker).
-* Walking 5 s along the path at 30 fps (960×540, 540p preset): mean temporal
-  second difference 0.0085 for the full painting vs 0.0071 for the
-  underpainting alone; pixels toggling by > 0.08: 0.57 % (painting) vs 0.97 %
-  (underpainting). The strokes add little temporal noise. A centre-column
-  kymograph shows continuous diagonal stroke tracks, no horizontal bands.
+* Walking 5 s along the path at 30 fps, 960×540 output, mean temporal second
+  difference |f(t) − (f(t−1)+f(t+1))/2| (higher = more frame-to-frame change):
+
+  | preset | underpainting only | full painting | pixels changing > 0.08 (under / painting) |
+  |---|---|---|---|
+  | 360p | 0.0071 | 0.0085 | 0.97 % / 0.57 % |
+  | 540p (default) | 0.0062 | 0.0123 | 1.29 % / 1.35 % |
+
+  At 540p the strokes roughly double the frame-to-frame change, but a per-pixel
+  map of it follows the radial motion flow (strongest on the fast-moving near
+  ground, then the horizon detail and tree crowns) with no horizontal bands or
+  fixed screen pattern, and the share of strongly toggling pixels is about the
+  same as the plain underpainting. This is motion of detailed paint, not
+  shimmer, by these measures; it still needs your eyes on the device. A
+  centre-column kymograph shows continuous diagonal stroke tracks.
 * Changing internal resolution keeps the same strokes in the same places; only
   sharpness changes (stroke placement is in world space, not screen space).
 

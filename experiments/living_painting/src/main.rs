@@ -47,6 +47,9 @@ mod headless {
         }
         settings.finishing = opt(args, "--finish").map(|v| v != "0").unwrap_or(true);
         settings.motion = opt(args, "--motion").map(|v| v != "0").unwrap_or(true);
+        if opt(args, "--view").as_deref() == Some("under") {
+            settings.view = View::Underpainting;
+        }
         let time: f32 = opt(args, "--time").map(|v| v.parse().unwrap()).unwrap_or(3.0);
 
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -79,10 +82,22 @@ mod headless {
         let mut game = Game::new(world.clone());
         game.screen = Vec2::new(w as f32, h as f32);
 
-        let shoot = |game: &Game, s: &Settings, t: f32, name: &str, r: &mut Renderer| {
+        let with_ui = args.iter().any(|a| a == "--ui");
+        game.menu_open = args.iter().any(|a| a == "--menu");
+        game.settings.overlay = args.iter().any(|a| a == "--overlay");
+        game.backend = format!("{:?} {}", info.backend, info.name);
+        game.total_strokes = r.total_strokes;
+        game.has_gpu_timer = r.has_gpu_timer();
+        let mut shoot = |game: &mut Game, s: &Settings, t: f32, name: &str, r: &mut Renderer| {
             let tick = if s.motion { (t * 10.0).floor() } else { 0.0 };
             let start = std::time::Instant::now();
-            let stats = r.render(&device, &queue, &view, w, h, &game.cam, t, tick, s, &[]);
+            game.settings.view = s.view;
+            let ui = if with_ui { game.build_ui() } else { Vec::new() };
+            let stats = r.render(&device, &queue, &view, w, h, &game.cam, t, tick, s, &ui);
+            game.last_stats = stats;
+            game.record_frame(start.elapsed().as_secs_f32() * 1000.0);
+            r.poll(&device);
+            game.gpu_ms = r.gpu_times();
             save(&device, &queue, &target, w, h, &format!("{out}/{name}.png"));
             eprintln!("{name}: {} strokes submitted, {} draws, {:.0} ms (software)", stats.strokes_submitted, stats.draw_calls, start.elapsed().as_secs_f32() * 1000.0);
         };
@@ -102,7 +117,7 @@ mod headless {
                 game.cam.pos = Vec3::new(pos.x, world.terrain.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
                 game.cam.yaw = d.x.atan2(-d.y);
                 game.cam.pitch = -0.08;
-                shoot(&game, &settings, t, &format!("f{f:04}"), &mut r);
+                shoot(&mut game, &settings, t, &format!("f{f:04}"), &mut r);
             }
             return;
         }
@@ -124,7 +139,7 @@ mod headless {
                 let mut s = settings.clone();
                 s.view = *v;
                 let slug: String = vp.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-                shoot(&game, &s, time, &format!("{i}_{slug}_{tag}"), &mut r);
+                shoot(&mut game, &s, time, &format!("{i}_{slug}_{tag}"), &mut r);
             }
         }
     }

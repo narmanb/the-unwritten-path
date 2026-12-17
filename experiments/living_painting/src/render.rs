@@ -47,7 +47,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { res_index: 3, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false }
+        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false }
     }
 }
 

@@ -90,7 +90,7 @@ fn terrain_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
     // (spacing, min len, max len, layer, max radius, blades)
     let layers: [(f32, f32, f32, f32, f32, bool); 3] = [
         (1.0, 1.0, 1.6, LAYER_COARSE, 140.0, false),
-        (0.42, 0.42, 0.68, LAYER_FINE, 78.0, false),
+        (0.34, 0.42, 0.66, LAYER_FINE, 78.0, false),
         (0.38, 0.22, 0.36, LAYER_FINE, 62.0, true),
     ];
     for (spacing, lmin, lmax, layer, rmax, blades) in layers {
@@ -139,7 +139,7 @@ fn terrain_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                     let r = rng.f();
                     (MAT_GRASS, if r < 0.4 { MASK_DRY } else if r < 0.75 { MASK_TAPER } else { MASK_SPLIT })
                 };
-                let ratio = if on_path { rng.range(0.3, 0.42) } else { rng.range(0.24, 0.36) };
+                let ratio = if on_path { rng.range(0.34, 0.46) } else { rng.range(0.26, 0.38) };
                 out.push(mk(p, len, dir, ratio, nrm, seed, mat, -1, layer, mask, tx[2]));
             }
         }

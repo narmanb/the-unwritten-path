@@ -181,8 +181,8 @@ fn trace(ro: vec3<f32>, rd: vec3<f32>, tsteps: i32, osteps: i32, tmax: f32) -> H
 fn ground_marks(p: vec3<f32>, n: vec3<f32>, flow_angle: f32, footprint: f32) -> vec2<f32> {
     let dir = vec2(cos(flow_angle), sin(flow_angle));
     let uv = vec2(dot(p.xz, dir), dot(p.xz, vec2(-dir.y, dir.x)));
-    let a = noise3(vec3(uv.x * 1.1, uv.y * 4.2, 3.0));
-    let b = noise3(vec3(uv.x * 2.6 + 7.0, uv.y * 9.0, 11.0));
+    let a = noise3(vec3(uv.x * 0.9, uv.y * 2.6, 3.0));
+    let b = noise3(vec3(uv.x * 2.2 + 7.0, uv.y * 6.0, 11.0));
     let fa = 1.0 - smoothstep(0.12, 0.45, footprint);
     let fb = 1.0 - smoothstep(0.05, 0.18, footprint);
     let coarse = noise3(vec3(p.x * 0.18, 5.0, p.z * 0.18));

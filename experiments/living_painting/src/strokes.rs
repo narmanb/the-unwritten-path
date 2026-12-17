@@ -322,6 +322,7 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
         Obj { f: Box::new(|p| monolith_sdf(l, p) / 0.6), bound: mono_bound(l), id: 1 },
         Obj { f: Box::new(|p| castle_sdf(l, p).0), bound: castle_bound(l), id: 2 },
         Obj { f: Box::new(island_sdf), bound: island_bound(), id: 3 },
+        Obj { f: Box::new(|p| rock_sdf(world.rock_c, p) / 0.55), bound: rock_bound(world.rock_c), id: 4 + world.trees.len() as i32 },
     ];
     for o in objs.iter() {
         for (spacing, lmin, lmax, layer) in [(0.85, 1.1, 1.7, LAYER_COARSE), (0.42, 0.5, 0.8, LAYER_FINE)] {
@@ -370,7 +371,7 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                                 let d = if d.length_squared() < 0.5 { tangent_in_plane(nrm, 0.0) } else { d };
                                 (m, d, if rng.f() < 0.6 { MASK_OIL } else { MASK_DRY }, rng.range(0.3, 0.42))
                             }
-                            _ => {
+                            3 => {
                                 // the floating island drips: vertical streaks underneath, contour marks on top
                                 let d = if nrm.y > 0.45 {
                                     tangent_in_plane(nrm, rng.range(0.0, 6.28))
@@ -380,11 +381,103 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                                 };
                                 (MAT_ISLAND, d, if rng.f() < 0.5 { MASK_DRY } else { MASK_TAPER }, rng.range(0.26, 0.38))
                             }
+                            _ => {
+                                // the cliff: horizontal strata on the faces, some vertical
+                                // cracks, marks running downhill on the top
+                                let d = if nrm.y > 0.6 {
+                                    let down = -Vec3::Y - nrm * (-nrm.y);
+                                    let d = down.normalize_or_zero();
+                                    if d.length_squared() < 0.5 { tangent_in_plane(nrm, rng.range(0.0, 6.28)) } else { d }
+                                } else if rng.f() < 0.68 {
+                                    Vec3::Y.cross(nrm).normalize_or_zero()
+                                } else {
+                                    (Vec3::Y - nrm * nrm.y).normalize_or_zero()
+                                };
+                                let d = if d.length_squared() < 0.5 { tangent_in_plane(nrm, 0.0) } else { d };
+                                let r = rng.f();
+                                let m = if r < 0.45 { MASK_DRY } else if r < 0.75 { MASK_SPLIT } else { MASK_OIL };
+                                (MAT_ROCK, d, m, rng.range(0.28, 0.42))
+                            }
                         };
                         out.push(mk(p, rng.range(lmin, lmax), dir, ratio, nrm, rng.f(), mat, o.id, layer, mask, 0.0));
                     }
                 }
             }
+        }
+    }
+}
+
+fn bush_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
+    let first = 5 + world.trees.len() as i32;
+    for (bi, b) in world.bushes.iter().enumerate() {
+        let f = |p: Vec3| bush_sdf(b, p) / 0.7;
+        let (c, r) = bush_bound(b);
+        let swirl = rng.range(-0.6, 0.6);
+        for (spacing, lmin, lmax, layer, inset) in [
+            (0.34, 0.42, 0.62, LAYER_COARSE, 0.12f32),
+            (0.3, 0.38, 0.55, LAYER_COARSE, 0.0),
+            (0.17, 0.2, 0.32, LAYER_FINE, 0.0),
+        ] {
+            let n = (2.0 * r / spacing) as i32;
+            for k in 0..n {
+                for j in 0..n {
+                    for i in 0..n {
+                        let cell = c - Vec3::splat(r) + Vec3::new(i as f32 + 0.5, j as f32 + 0.5, k as f32 + 0.5) * spacing;
+                        if f(cell).abs() > spacing * 0.75 {
+                            continue;
+                        }
+                        let guess = cell + Vec3::new(rng.f() - 0.5, rng.f() - 0.5, rng.f() - 0.5) * spacing;
+                        let Some((mut p, nrm)) = project(&f, guess) else { continue };
+                        if p.y < world.terrain.height(p.x, p.z) - 0.05 {
+                            continue;
+                        }
+                        p -= nrm * inset;
+                        let around = Vec3::Y.cross(nrm).normalize_or_zero();
+                        let down = nrm.cross(around).normalize_or_zero();
+                        let a = swirl + 0.6 + 0.3 * (rng.f() - 0.5);
+                        let mut d = (around * a.cos() + down * a.sin()).normalize_or_zero();
+                        if d.length_squared() < 0.5 {
+                            d = tangent_in_plane(nrm, rng.range(0.0, 6.28));
+                        }
+                        let m = if rng.f() < 0.6 { MASK_DAB } else { MASK_HOOK };
+                        let mut s = mk(p, rng.range(lmin, lmax), d, rng.range(0.45, 0.62), nrm, rng.f(), MAT_BUSH, first + bi as i32, layer, m, b.blossom);
+                        if inset > 0.0 {
+                            s.c[3] += 1.0;
+                        }
+                        out.push(s);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn flower_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
+    let t = &world.terrain;
+    let spacing = 0.27;
+    let n = (2.0 * 74.0 / spacing) as i32;
+    for j in 0..n {
+        for i in 0..n {
+            let x = -74.0 + (i as f32 + rng.f()) * spacing;
+            let z = -74.0 + (j as f32 + rng.f()) * spacing;
+            let roll = rng.f();
+            if x * x + z * z > 74.0 * 74.0 {
+                continue;
+            }
+            let (dens, fam) = flower_field(x, z);
+            if dens <= 0.0 || roll > dens * 0.68 {
+                continue;
+            }
+            let tx = t.texel(x, z);
+            let h = t.height(x, z);
+            if tx[1] > 0.12 || h < WATER_Y + 0.25 || lake_r(x, z) < 1.1 {
+                continue;
+            }
+            let nrm = t.normal(x, z);
+            let p = Vec3::new(x, h + 0.2, z);
+            let dir = tangent_in_plane(nrm, rng.range(0.0, 6.28));
+            let extra = fam + 0.1 + 0.8 * rng.f();
+            out.push(mk(p, rng.range(0.13, 0.2), dir, rng.range(0.75, 0.95), (nrm + Vec3::Y).normalize(), rng.f(), MAT_FLOWER, -1, LAYER_FINE, MASK_DAB, extra));
         }
     }
 }
@@ -445,6 +538,8 @@ impl StrokeSet {
         water_strokes(world, &mut ground, &mut rng);
         tree_strokes(world, &mut ground, &mut rng);
         landmark_strokes(world, &mut ground, &mut rng);
+        bush_strokes(world, &mut ground, &mut rng);
+        flower_strokes(world, &mut ground, &mut rng);
 
         // bucket by chunk and layer, shuffled inside each bucket so a budget
         // prefix is an unbiased subsample

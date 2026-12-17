@@ -3,7 +3,7 @@
 use crate::atlas;
 use crate::strokes::{Stroke, StrokeSet};
 use crate::ui::{self, UiVertex};
-use crate::world::{World, MAX_BLOBS, MAX_TREES, TreeKind, HM_RES};
+use crate::world::{World, MAX_BLOBS, MAX_BUSHES, MAX_TREES, TreeKind, HM_RES};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,6 +129,10 @@ struct TreeData {
 struct WorldData {
     trees: [TreeData; MAX_TREES],
     blobs: [[f32; 4]; MAX_BLOBS],
+    /// cliff centre xyz, number of bushes
+    misc: [f32; 4],
+    /// bush centre xyz, radius
+    bushes: [[f32; 4]; MAX_BUSHES],
 }
 
 #[repr(C)]
@@ -327,6 +331,11 @@ impl Renderer {
                 c: [t.bound_c.x, t.bound_c.y, t.bound_c.z, t.bound_r],
                 d: [first as f32, (blob_i - first) as f32, t.height(), 0.0],
             };
+        }
+        let nb = world.bushes.len().min(MAX_BUSHES);
+        wd.misc = [world.rock_c.x, world.rock_c.y, world.rock_c.z, nb as f32];
+        for (i, b) in world.bushes.iter().take(nb).enumerate() {
+            wd.bushes[i] = [b.c.x, b.c.y, b.c.z, b.r];
         }
         let world_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("world"),

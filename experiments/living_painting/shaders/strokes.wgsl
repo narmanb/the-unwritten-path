@@ -95,7 +95,7 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
     var size = s.a.w;
     var flutter = 0.0;
     var gust_k = 0.0;
-    let is_grass = mat == MAT_GRASS;
+    let is_grass = mat == MAT_GRASS || mat == MAT_FLOWER;
 
     // slow pigment cadence: every stroke re-touches itself every ~0.7 s,
     // staggered so only a few change on any 10 Hz tick
@@ -186,7 +186,7 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
 
     // alpha: sub-pixel fade, layer distance fade, near-camera fade, life
     var alpha = smoothstep(0.45, 1.3, wid_px) * life;
-    let is_terrain = mat < 2.5;
+    let is_terrain = mat < 2.5 || mat == MAT_FLOWER;
     let fade_mul = select(2.2, 1.0, is_terrain || mat == MAT_WATER);
     if (layer < 1.5) {
         if (lay < 0.5) {
@@ -263,6 +263,15 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
         if (ra < 0.18) {
             c = mix(c, accent(MAT_WATER, 0.5, rv), 0.5);
         }
+    } else if (mat == MAT_FLOWER) {
+        // a dab of pure colour, lit like the grass around it
+        let fam = floor(s.d.w);
+        let v = fract(s.d.w);
+        let kl = light_k(MAT_GRASS, p, n);
+        c = flower_color(fam) * (0.62 + 0.5 * kl) * (0.9 + 0.2 * v) + tone_j;
+        if (ra < 0.12) {
+            c = mix(c, vec3(1.0, 0.95, 0.8), 0.45);
+        }
     } else {
         let kj = (rv - 0.5) * 0.28 + tone_j + select(0.0, -0.24, dark);
         c = shade(mat, p, n, s.d.w, kj);
@@ -271,7 +280,12 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
         if (ra < accent_p) {
             c = mix(c, accent(mat, kl, rv), 0.4);
         }
-        if (mat == MAT_FOLIAGE || mat == MAT_ARCH || mat == MAT_CASTLE || mat == MAT_MONOLITH || mat == MAT_ROOF) {
+        if (mat == MAT_BUSH && s.d.w > 0.5 && ra > 0.74 && !dark) {
+            // blossom on some bushes
+            let bc = select(select(vec3(0.99, 0.96, 0.90), vec3(0.99, 0.86, 0.36), s.d.w > 2.5), vec3(0.98, 0.62, 0.72), s.d.w < 1.5);
+            c = mix(c, bc * (0.7 + 0.4 * kl), 0.8);
+        }
+        if (mat == MAT_FOLIAGE || mat == MAT_ARCH || mat == MAT_CASTLE || mat == MAT_MONOLITH || mat == MAT_ROOF || mat == MAT_ROCK || mat == MAT_BUSH) {
             let rim = pow(1.0 - clamp(dot(n, to_cam / dist), 0.0, 1.0), 3.0);
             c += vec3(0.45, 0.28, 0.12) * rim * max(dot(n, g.sun.xyz) + 0.3, 0.0) * 0.5;
         }
@@ -372,7 +386,16 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     var ratio: f32;
     var mat = MAT_GRASS;
     var mask: f32;
-    if (!on_path && tx.g < 0.3 && r4 < 0.4) {
+    let fl = flower_field(xz);
+    if (!on_path && tx.g < 0.12 && fl.x > 0.0 && r4 > 1.0 - fl.x * 0.38) {
+        // a flower head among the near grass
+        len = mix(0.09, 0.14, r3);
+        dir = tangent_in_plane(nrm, r2 * 6.28);
+        ratio = mix(0.75, 0.95, r0);
+        mat = MAT_FLOWER;
+        mask = 4.0;
+        p += vec3(0.0, 0.18, 0.0);
+    } else if (!on_path && tx.g < 0.3 && r4 < 0.4) {
         // short upright blade with a slight lean
         len = mix(0.12, 0.2, r3);
         let lean = tangent_in_plane(nrm, r2 * 6.28);
@@ -404,7 +427,7 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     s.a = vec4(p, len);
     s.b = vec4(dir, ratio);
     s.c = vec4(nrm, seed);
-    s.d = vec4(mat, 1.0, mask, tx.b);
+    s.d = vec4(mat, 1.0, mask, select(tx.b, fl.y + 0.1 + 0.8 * r1, mat == MAT_FLOWER));
     var o = stroke_body(vi, s);
     o.alpha *= 1.0 - smoothstep(rad * 0.6, rad, dc);
     return o;

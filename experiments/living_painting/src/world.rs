@@ -22,6 +22,14 @@ pub const MAT_CASTLE: f32 = 7.0;
 pub const MAT_MONOLITH: f32 = 8.0;
 pub const MAT_ISLAND: f32 = 9.0;
 pub const MAT_ROOF: f32 = 11.0;
+pub const MAT_ROCK: f32 = 12.0;
+pub const MAT_BUSH: f32 = 13.0;
+pub const MAT_FLOWER: f32 = 14.0;
+
+/// a small rocky cliff left of the path, its face turned toward the start
+pub const ROCK_XZ: Vec2 = Vec2::new(-21.0, 22.0);
+pub const ROCK_ANGLE: f32 = 0.91;
+pub const MAX_BUSHES: usize = 32;
 
 pub const LAKE_CENTER: Vec2 = Vec2::new(34.0, -4.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(16.0, 10.0);
@@ -428,7 +436,8 @@ pub fn tree_sdf(t: &Tree, p: Vec3) -> (f32, f32) {
         let d = (p - *c).length() - r;
         crown = if crown == f32::MAX { d } else { smin(crown, d, 0.6) };
     }
-    crown += 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7);
+    let lumpy = if t.kind == TreeKind::Round { 0.35 } else { 0.0 };
+    crown += 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7) + lumpy * noise3(p * 0.42 + Vec3::splat(17.0));
     if crown < trunk {
         (crown, MAT_FOLIAGE)
     } else {
@@ -530,6 +539,105 @@ pub fn island_sdf(p: Vec3) -> f32 {
     smin(top, cone, 1.2) + 0.45 * noise3(p * 0.45)
 }
 
+/// The cliff: a tilted block with a sheer face (local +x), a lower step on
+/// each side, horizontal strata and weathering noise.
+pub fn rock_sdf(c: Vec3, p: Vec3) -> f32 {
+    let q0 = p - c;
+    let (s, co) = ROCK_ANGLE.sin_cos();
+    let q = Vec3::new(co * q0.x + s * q0.z, q0.y, -s * q0.x + co * q0.z);
+    // tilted rock masses of different heights, edges rounded
+    let rz = |v: Vec3, a: f32| {
+        let (s, c) = a.sin_cos();
+        Vec3::new(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
+    };
+    let a = sd_box(rz(q - Vec3::new(0.0, 3.2, 0.0), 0.12), Vec3::new(2.6, 4.4, 3.2)) - 0.4;
+    let b = sd_box(rz(q - Vec3::new(-1.6, 2.4, 3.6), -0.1), Vec3::new(2.4, 3.4, 2.0)) - 0.4;
+    let c = sd_box(rz(q - Vec3::new(0.4, 1.6, -3.8), 0.2), Vec3::new(2.2, 2.6, 2.2)) - 0.4;
+    let ledge = sd_box(q - Vec3::new(1.8, 0.3, 1.0), Vec3::new(1.6, 0.9, 2.6)) - 0.3;
+    let mut d = a.min(b).min(c).min(ledge);
+    d += 0.12 * (q.y * 2.6 + 2.0 * noise3(p * 0.35)).sin();
+    d += 0.9 * noise3(p * 0.28) + 0.35 * noise3(p * 0.8) + 0.12 * noise3(p * 2.2);
+    d * 0.55
+}
+
+pub fn rock_bound(c: Vec3) -> (Vec3, f32) {
+    (c + Vec3::Y * 3.0, 10.5)
+}
+
+pub struct Bush {
+    pub c: Vec3,
+    pub r: f32,
+    /// 0 = plain, 1..3 = blossom colour
+    pub blossom: f32,
+}
+
+pub fn bush_sdf(b: &Bush, p: Vec3) -> f32 {
+    let q = p - b.c;
+    let e = Vec3::new(q.x, q.y / 0.72, q.z).length() - b.r;
+    e * 0.7 + 0.26 * b.r * noise3(p * 1.4)
+}
+
+pub fn bush_bound(b: &Bush) -> (Vec3, f32) {
+    (b.c, b.r * 1.4 + 0.3)
+}
+
+/// Flower meadows: (density 0..1, colour family 0..3) at a ground point.
+pub fn flower_field(x: f32, z: f32) -> (f32, f32) {
+    let f = noise3(Vec3::new(x * 0.08, 5.3, z * 0.08)) + 0.35 * noise3(Vec3::new(x * 0.23, 2.1, z * 0.23));
+    let dens = smoothstep(0.28, 0.62, f);
+    let fam = noise3(Vec3::new(x * 0.045 + 7.7, 9.1, z * 0.045)) * 0.5 + 0.5;
+    (dens, (fam * 4.0).floor().clamp(0.0, 3.0))
+}
+
+fn make_bushes(terrain: &Terrain, trees: &[Tree], marks: &Landmarks, rock_c: Vec3) -> Vec<Bush> {
+    // anchors: the cliff, trees and the path, so bushes gather where a painter
+    // would put them rather than evenly everywhere
+    let mut anchors: Vec<Vec2> = vec![Vec2::new(rock_c.x, rock_c.z); 4];
+    for t in trees.iter().take(trees.len() - 1) {
+        anchors.push(Vec2::new(t.base.x, t.base.z));
+    }
+    for p in PATH_POINTS.iter().take(9) {
+        anchors.push(Vec2::new(p[0], p[1]));
+    }
+    let mut out: Vec<Bush> = Vec::new();
+    let r = |k: u32| hash_f(pcg(k.wrapping_mul(2_654_435_761).wrapping_add(0x51ed)));
+    let mut k = 0u32;
+    while out.len() < 26 && k < 6000 {
+        k += 1;
+        let a = anchors[(r(k * 5) * anchors.len() as f32) as usize % anchors.len()];
+        let ang = r(k * 5 + 1) * std::f32::consts::TAU;
+        let dist = 2.8 + 5.0 * r(k * 5 + 2);
+        let xz = a + Vec2::new(ang.cos(), ang.sin()) * dist;
+        let rad = 0.75 + 0.75 * r(k * 5 + 3);
+        if xz.length() > 74.0 {
+            continue;
+        }
+        let tx = terrain.texel(xz.x, xz.y);
+        let h = terrain.height(xz.x, xz.y);
+        if tx[1] > 0.08 || h < WATER_Y + 0.4 || lake_r(xz.x, xz.y) < 1.15 {
+            continue;
+        }
+        if trees.iter().any(|t| Vec2::new(t.base.x, t.base.z).distance(xz) < 2.0 + rad) {
+            continue;
+        }
+        if xz.distance(ARCH_XZ) < 9.0 || xz.distance(MONO_XZ) < 8.0 || xz.distance(CASTLE_XZ) < 17.0 {
+            continue;
+        }
+        let c = Vec3::new(xz.x, h + 0.3 * rad, xz.y);
+        if rock_sdf(rock_c, c) < rad + 0.2 {
+            continue;
+        }
+        if out.iter().any(|b| Vec2::new(b.c.x, b.c.z).distance(xz) < (b.r + rad) * 0.8) {
+            continue;
+        }
+        let _ = marks;
+        let bl = r(k * 5 + 4);
+        let blossom = if bl < 0.3 { 1.0 + (bl / 0.1).floor() } else { 0.0 };
+        out.push(Bush { c, r: rad, blossom });
+    }
+    out
+}
+
 // bounding spheres (centre, radius) used by both CPU and GPU culling
 pub fn arch_bound(l: &Landmarks) -> (Vec3, f32) {
     (l.arch_c + Vec3::Y * 1.4, ARCH_MAJOR + ARCH_MINOR + 2.4)
@@ -551,6 +659,8 @@ pub struct World {
     pub terrain: Terrain,
     pub trees: Vec<Tree>,
     pub marks: Landmarks,
+    pub rock_c: Vec3,
+    pub bushes: Vec<Bush>,
 }
 
 impl World {
@@ -559,7 +669,9 @@ impl World {
         let terrain = Terrain::generate(&path);
         let trees = make_trees(&terrain);
         let marks = Landmarks::new(&terrain);
-        Self { path, terrain, trees, marks }
+        let rock_c = Vec3::new(ROCK_XZ.x, terrain.height(ROCK_XZ.x, ROCK_XZ.y) - 0.8, ROCK_XZ.y);
+        let bushes = make_bushes(&terrain, &trees, &marks, rock_c);
+        Self { path, terrain, trees, marks, rock_c, bushes }
     }
 
     /// Union of all solid objects (not terrain): (distance, material)
@@ -576,6 +688,20 @@ impl World {
         let i = island_sdf(p);
         if i < best.0 {
             best = (i, MAT_ISLAND);
+        }
+        let r = rock_sdf(self.rock_c, p);
+        if r < best.0 {
+            best = (r, MAT_ROCK);
+        }
+        for b in &self.bushes {
+            let (c, br) = bush_bound(b);
+            if (p - c).length() - br > best.0 {
+                continue;
+            }
+            let d = bush_sdf(b, p);
+            if d < best.0 {
+                best = (d, MAT_BUSH);
+            }
         }
         for t in &self.trees {
             if (p - t.bound_c).length() - t.bound_r > best.0 {

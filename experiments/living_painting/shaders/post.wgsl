@@ -46,6 +46,8 @@ fn mat_color(m: f32) -> vec3<f32> {
         case 8: { return vec3(0.10, 0.70, 0.75); }
         case 9: { return vec3(0.80, 0.35, 0.20); }
         case 10: { return vec3(0.60, 0.55, 0.80); }
+        case 12: { return vec3(0.55, 0.50, 0.45); }
+        case 13: { return vec3(0.10, 0.55, 0.40); }
         default: { return vec3(0.30, 0.30, 1.00); }
     }
 }

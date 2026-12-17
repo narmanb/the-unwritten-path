@@ -85,21 +85,51 @@ jobs:
             keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      # Android/Maven libraries Gradle downloads. setup-gradle only writes its
+      # cache from the default branch, so this branch keeps its own copy:
+      # restored every run, saved once a build has downloaded everything.
+      - name: Restore Gradle downloads
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: living-painting-gradle-v1-${{ hashFiles('experiments/living_painting/android/**/*.gradle', 'experiments/living_painting/android/gradle.properties') }}
+          restore-keys: living-painting-gradle-v1-
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-disabled: true
 
       - name: Assemble debug APK
+        id: assemble
         working-directory: experiments/living_painting/android
         env:
           LP_VERSION_CODE: ${{ github.run_number }}
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          # Maven Central sometimes refuses downloads (HTTP 429); retry before failing
+          for attempt in 1 2 3; do
+            if gradle assembleDebug --no-daemon --stacktrace; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            echo "Gradle attempt $attempt failed; retrying in 60 s"
+            sleep 60
+          done
           APK=app/build/outputs/apk/debug/app-debug.apk
           unzip -l "$APK" | grep -E "lib/arm64-v8a/libliving_painting.so|classes.dex|AndroidManifest.xml"
           mkdir -p ../dist
           cp "$APK" ../dist/the-unwritten-path-living-painting.apk
           ls -la ../dist
+
+      - name: Save Gradle downloads
+        if: steps.assemble.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
         with:

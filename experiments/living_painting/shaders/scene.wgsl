@@ -39,6 +39,15 @@ fn obj_bound(id: u32) -> vec4<f32> {
         case 2u: { return vec4(g.castle_c.xyz + vec3(2.0, 12.0, 0.0), 17.5); }
         case 3u: { return vec4(g.island.xyz + vec3(0.0, -3.5, 0.0), 10.5); }
         default: {
+            let ti = id - N_FIXED;
+            let nt = u32(g.island.w);
+            if (ti == nt) {
+                return vec4(w.misc.xyz + vec3(0.0, 3.0, 0.0), 10.5);
+            }
+            if (ti > nt) {
+                let b = w.bushes[ti - nt - 1u];
+                return vec4(b.xyz, b.w * 1.4 + 0.3);
+            }
             // the island tree rides the island's bob (castle_c.w)
             let c = w.trees[id - N_FIXED].c;
             let bob = select(0.0, g.castle_c.w, f32(id - N_FIXED) == g.arch_c.w);
@@ -53,7 +62,17 @@ fn obj_sdf(id: u32, p: vec3<f32>) -> vec2<f32> {
         case 1u: { return vec2(monolith_sdf(p), MAT_MONOLITH); }
         case 2u: { return castle_sdf(p); }
         case 3u: { return vec2(island_sdf(p), MAT_ISLAND); }
-        default: { return tree_sdf(id - N_FIXED, p); }
+        default: {
+            let ti = id - N_FIXED;
+            let nt = u32(g.island.w);
+            if (ti == nt) {
+                return vec2(rock_sdf(p), MAT_ROCK);
+            }
+            if (ti > nt) {
+                return vec2(bush_sdf(w.bushes[ti - nt - 1u], p), MAT_BUSH);
+            }
+            return tree_sdf(ti, p);
+        }
     }
 }
 
@@ -146,7 +165,7 @@ fn trace(ro: vec3<f32>, rd: vec3<f32>, tsteps: i32, osteps: i32, tmax: f32) -> H
             h.mat = MAT_PLAIN;
         }
     }
-    let n_obj = N_FIXED + u32(g.island.w);
+    let n_obj = N_FIXED + u32(g.island.w) + 1u + u32(w.misc.w);
     var best_id = -1;
     for (var id = 0u; id < n_obj; id++) {
         let span = sphere_span(ro, rd, obj_bound(id));
@@ -221,6 +240,10 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
         let edge = tx.g + 0.18 * m.x;
         let path = shade(MAT_PATH, p, n, 0.0, m.x * 0.14);
         c = mix(grass, path, smoothstep(0.38, 0.62, edge));
+        // flower meadows read as patches of colour where the marks have faded
+        let fl = flower_field(p.xz);
+        let fl_far = smoothstep(8.0, 30.0, h.t);
+        c = mix(c, flower_color(fl.y), fl.x * (0.12 + 0.2 * fl_far) * (1.0 - smoothstep(0.1, 0.3, tx.g)) * smoothstep(-0.2, 0.3, m.x + 0.2));
         // broken colour: cool violet and warm yellow notes held in the marks
         c = mix(c, vec3(0.42, 0.36, 0.70), smoothstep(0.35, 0.6, -m.x) * 0.25);
         c = mix(c, vec3(0.98, 0.84, 0.42), smoothstep(0.4, 0.65, m.x) * 0.2 * (1.0 - smoothstep(0.4, 0.6, edge)));

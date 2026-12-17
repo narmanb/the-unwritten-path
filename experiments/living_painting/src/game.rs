@@ -29,6 +29,7 @@ pub fn viewpoints() -> Vec<Viewpoint> {
         Viewpoint { name: "Monolith & castle", x: -12.0, z: -2.0, yaw: -0.42, pitch: 0.1 },
         Viewpoint { name: "Floating island", x: 14.0, z: -24.0, yaw: 0.965, pitch: 0.3 },
         Viewpoint { name: "Horizon", x: 30.0, z: 30.0, yaw: 1.75, pitch: 0.02 },
+        Viewpoint { name: "Cliff & bushes", x: -13.0, z: 37.0, yaw: yaw_to(-8.0, -15.0), pitch: 0.06 },
     ]
 }
 

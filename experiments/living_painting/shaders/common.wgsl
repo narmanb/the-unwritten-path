@@ -28,6 +28,8 @@ struct TreeData {
 struct WorldData {
     trees: array<TreeData, 16>,
     blobs: array<vec4<f32>, 128>,
+    misc: vec4<f32>,                 // cliff centre xyz, number of bushes
+    bushes: array<vec4<f32>, 32>,    // centre xyz, radius
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -51,6 +53,10 @@ const MAT_MONOLITH: f32 = 8.0;
 const MAT_ISLAND: f32 = 9.0;
 const MAT_PLAIN: f32 = 10.0;
 const MAT_ROOF: f32 = 11.0;
+const MAT_ROCK: f32 = 12.0;
+const MAT_BUSH: f32 = 13.0;
+const MAT_FLOWER: f32 = 14.0;
+const ROCK_ANGLE: f32 = 0.91;
 
 // ------------------------------------------------------------------ noise
 
@@ -181,6 +187,54 @@ fn castle_sdf(p: vec3<f32>) -> vec2<f32> {
         return vec2(roofs, MAT_ROOF);
     }
     return vec2(walls, MAT_CASTLE);
+}
+
+// mirrors world.rs rock_sdf
+fn rock_sdf(p: vec3<f32>) -> f32 {
+    let q0 = p - w.misc.xyz;
+    let s = sin(ROCK_ANGLE);
+    let co = cos(ROCK_ANGLE);
+    let q = vec3(co * q0.x + s * q0.z, q0.y, -s * q0.x + co * q0.z);
+    let a = sd_box(rot_z(q - vec3(0.0, 3.2, 0.0), 0.12), vec3(2.6, 4.4, 3.2)) - 0.4;
+    let b = sd_box(rot_z(q - vec3(-1.6, 2.4, 3.6), -0.1), vec3(2.4, 3.4, 2.0)) - 0.4;
+    let c = sd_box(rot_z(q - vec3(0.4, 1.6, -3.8), 0.2), vec3(2.2, 2.6, 2.2)) - 0.4;
+    let ledge = sd_box(q - vec3(1.8, 0.3, 1.0), vec3(1.6, 0.9, 2.6)) - 0.3;
+    var d = min(min(a, b), min(c, ledge));
+    d += 0.12 * sin(q.y * 2.6 + 2.0 * noise3(p * 0.35));
+    d += 0.9 * noise3(p * 0.28) + 0.35 * noise3(p * 0.8) + 0.12 * noise3(p * 2.2);
+    return d * 0.55;
+}
+
+fn rot_z(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let s = sin(a);
+    let c = cos(a);
+    return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+
+// mirrors world.rs bush_sdf
+fn bush_sdf(b: vec4<f32>, p: vec3<f32>) -> f32 {
+    let q = p - b.xyz;
+    let e = length(vec3(q.x, q.y / 0.72, q.z)) - b.w;
+    return e * 0.7 + 0.26 * b.w * noise3(p * 1.4);
+}
+
+// mirrors world.rs flower_field: (density, colour family 0..3)
+fn flower_field(xz: vec2<f32>) -> vec2<f32> {
+    let f = noise3(vec3(xz.x * 0.08, 5.3, xz.y * 0.08)) + 0.35 * noise3(vec3(xz.x * 0.23, 2.1, xz.y * 0.23));
+    let dens = smoothstep(0.28, 0.62, f);
+    let fam = noise3(vec3(xz.x * 0.045 + 7.7, 9.1, xz.y * 0.045)) * 0.5 + 0.5;
+    return vec2(dens, clamp(floor(fam * 4.0), 0.0, 3.0));
+}
+
+fn flower_color(fam: f32) -> vec3<f32> {
+    if (fam < 0.5) {
+        return vec3(0.90, 0.20, 0.14);   // poppies
+    } else if (fam < 1.5) {
+        return vec3(0.99, 0.82, 0.22);   // buttercups
+    } else if (fam < 2.5) {
+        return vec3(0.97, 0.95, 0.88);   // daisies
+    }
+    return vec3(0.56, 0.42, 0.90);       // cornflower violet
 }
 
 fn island_sdf(p: vec3<f32>) -> f32 {
@@ -338,10 +392,20 @@ fn palette_for(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32) -> Palette {
         pal.s = vec3(0.46, 0.42, 0.70);
         pal.m = vec3(0.62, 0.58, 0.82);
         pal.l = vec3(0.86, 0.76, 0.80);
-    } else {
+    } else if (mat < 11.5) {
         pal.s = vec3(0.10, 0.14, 0.46);
         pal.m = vec3(0.20, 0.34, 0.78);
         pal.l = vec3(0.60, 0.74, 1.00);
+    } else if (mat < 12.5) {
+        // rock: violet shadows, warm grey, sunlit ochre
+        pal.s = vec3(0.24, 0.18, 0.46);
+        pal.m = vec3(0.70, 0.52, 0.42);
+        pal.l = vec3(1.00, 0.86, 0.58);
+    } else {
+        // bushes: deeper, bluer greens than the trees
+        pal.s = vec3(0.05, 0.13, 0.28);
+        pal.m = vec3(0.13, 0.36, 0.24);
+        pal.l = vec3(0.60, 0.78, 0.30);
     }
     return pal;
 }

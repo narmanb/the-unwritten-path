@@ -133,3 +133,24 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
 - **Round tree crowns.** Each one is now different: a lopsided two-part core,
   lobes at uneven angles with one heavier side, its own stretch or squash, and
   added large-scale lumpiness.
+
+## Update 5 — cliff, bushes, flowers; build cache
+
+- **Rocky cliff** left of the path (about 7 m tall): tilted rock masses of
+  different heights with rounded edges, horizontal strata and weathering
+  noise. Its strokes follow the strata on the faces and run downhill on top.
+  It is a solid object for the walker. New viewpoint: *Cliff & bushes*.
+- **Bushes**: 26 low shrubs gathered around the cliff, the trees and the path
+  edge (not on the path, in the lake or against the landmarks). Each is a
+  lumpy squashed sphere in the underpainting with dab and hook strokes on
+  top; about a third carry pink, white or yellow blossom. The walker
+  collides with them.
+- **Flowers**: meadow patches from a shared noise field, in four colour
+  families (poppy red, buttercup yellow, daisy white, cornflower violet).
+  Flower dabs are prebuilt strokes out to 74 m, plus extra small heads in the
+  near-detail layer so close-up flowers stay crisp. In the distance, the
+  underpainting carries the patch colour.
+- Total strokes: 425,844 (was about 390,000).
+- **CI**: Maven/Google downloads are now cached for this branch (the Gradle
+  action only writes its cache from the default branch), and the Gradle
+  step retries twice after a 60 s wait if a download is refused.

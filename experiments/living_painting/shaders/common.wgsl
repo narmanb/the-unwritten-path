@@ -16,6 +16,7 @@ struct Globals {
     castle_c: vec4<f32>,
     island: vec4<f32>,     // xyz, w = number of trees
     anim: vec4<f32>,       // wind clock, sky clock, brush jitter level, near-detail radius (m)
+    clouds: vec4<f32>,     // cloud clock, cover (< -0.5: no clouds), unused, unused
 };
 
 struct TreeData {
@@ -28,8 +29,8 @@ struct TreeData {
 struct WorldData {
     trees: array<TreeData, 16>,
     blobs: array<vec4<f32>, 128>,
-    misc: vec4<f32>,                 // cliff centre xyz, number of bushes
-    bushes: array<vec4<f32>, 32>,    // centre xyz, radius
+    misc: vec4<f32>,                 // w = number of props
+    props: array<vec4<f32>, 48>,     // bushes then boulders: centre xyz, radius (< 0: boulder)
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -56,7 +57,7 @@ const MAT_ROOF: f32 = 11.0;
 const MAT_ROCK: f32 = 12.0;
 const MAT_BUSH: f32 = 13.0;
 const MAT_FLOWER: f32 = 14.0;
-const ROCK_ANGLE: f32 = 0.91;
+const MAT_CLOUD: f32 = 15.0;
 
 // ------------------------------------------------------------------ noise
 
@@ -189,26 +190,18 @@ fn castle_sdf(p: vec3<f32>) -> vec2<f32> {
     return vec2(walls, MAT_CASTLE);
 }
 
-// mirrors world.rs rock_sdf
-fn rock_sdf(p: vec3<f32>) -> f32 {
-    let q0 = p - w.misc.xyz;
-    let s = sin(ROCK_ANGLE);
-    let co = cos(ROCK_ANGLE);
-    let q = vec3(co * q0.x + s * q0.z, q0.y, -s * q0.x + co * q0.z);
-    let a = sd_box(rot_z(q - vec3(0.0, 3.2, 0.0), 0.12), vec3(2.6, 4.4, 3.2)) - 0.4;
-    let b = sd_box(rot_z(q - vec3(-1.6, 2.4, 3.6), -0.1), vec3(2.4, 3.4, 2.0)) - 0.4;
-    let c = sd_box(rot_z(q - vec3(0.4, 1.6, -3.8), 0.2), vec3(2.2, 2.6, 2.2)) - 0.4;
-    let ledge = sd_box(q - vec3(1.8, 0.3, 1.0), vec3(1.6, 0.9, 2.6)) - 0.3;
-    var d = min(min(a, b), min(c, ledge));
-    d += 0.12 * sin(q.y * 2.6 + 2.0 * noise3(p * 0.35));
-    d += 0.9 * noise3(p * 0.28) + 0.35 * noise3(p * 0.8) + 0.12 * noise3(p * 2.2);
-    return d * 0.55;
+// mirrors world.rs boulder_sdf
+fn boulder_sdf(c: vec3<f32>, r: f32, p: vec3<f32>) -> f32 {
+    let q = p - c;
+    let e = length(vec3(q.x, q.y * 1.35, q.z * 1.1)) - r;
+    return (e * 0.72 + 0.22 * r * noise3(p * 0.9 + vec3(3.1)) + 0.06 * r * noise3(p * 3.0)) * 0.8;
 }
 
-fn rot_z(v: vec3<f32>, a: f32) -> vec3<f32> {
-    let s = sin(a);
-    let c = cos(a);
-    return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+// mirrors world.rs rockiness: bare rock on steep ground, green patches left
+fn rockiness(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    let steep = smoothstep(0.3, 0.45, (1.0 - n.y) + 0.2 * noise3(p * 0.25));
+    let veg = smoothstep(0.3, 0.55, noise3(vec3(p.x * 0.18, p.y * 0.8, p.z * 0.18)));
+    return steep * (1.0 - 0.9 * veg);
 }
 
 // mirrors world.rs bush_sdf
@@ -315,6 +308,68 @@ fn sky_color(rd: vec3<f32>) -> vec3<f32> {
     return c;
 }
 
+// ------------------------------------------------------------------ clouds
+// Two layers of clouds on flat sheets above the world, drifting with the wind:
+// a low, faster, puffy layer and a high, slower, wispy one. Positions in
+// "cloud space" move with the cloud, so a cloud keeps its shape as it travels.
+
+const CLOUD_H0: f32 = 160.0;
+const CLOUD_H1: f32 = 260.0;
+
+fn cloud_offset(layer: u32) -> vec2<f32> {
+    let t = g.clouds.x;
+    if (layer == 0u) {
+        return vec2(0.8, 0.6) * t * 7.0;
+    }
+    return vec2(0.95, 0.31) * t * 3.5;
+}
+
+fn cloud_density(q: vec2<f32>, layer: u32) -> f32 {
+    var s = q / select(520.0, 780.0, layer == 1u);
+    if (layer == 1u) {
+        s.x *= 0.45;   // the high layer is stretched into streaks
+    }
+    let evolve = g.clouds.x * 0.004;
+    var f = 0.0;
+    var a = 0.55;
+    for (var i = 0; i < 4; i++) {
+        f += a * noise3(vec3(s, f32(layer) * 13.0 + evolve));
+        s = s * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    let cover = g.clouds.y - select(0.0, 0.12, layer == 1u);
+    return smoothstep(0.12, 0.45, f + cover);
+}
+
+fn cloud_colour(rd: vec3<f32>, lit: f32) -> vec3<f32> {
+    var c = mix(vec3(0.55, 0.56, 0.80), vec3(1.0, 0.97, 0.90), lit);
+    c += vec3(1.0, 0.82, 0.55) * pow(max(dot(rd, g.sun.xyz), 0.0), 6.0) * 0.35;
+    return c;
+}
+
+// the sky with its clouds, for the underpainting and the sky strokes
+fn sky_with_clouds(rd: vec3<f32>) -> vec3<f32> {
+    var c = sky_color(rd);
+    if (g.clouds.y < -0.5 || rd.y < 0.01) {
+        return c;
+    }
+    // high layer first, the low layer in front of it
+    for (var k = 0u; k < 2u; k++) {
+        let l = 1u - k;
+        let h = select(CLOUD_H0, CLOUD_H1, l == 1u);
+        let t = (h - g.cam_pos.y) / rd.y;
+        let q = g.cam_pos.xz + rd.xz * t - cloud_offset(l);
+        let dens = cloud_density(q, l);
+        if (dens > 0.001) {
+            let sun_xz = normalize(g.sun.xz);
+            let lit = 1.0 - 0.55 * cloud_density(q + sun_xz * 60.0, l);
+            let fade = exp(-t / 3200.0) * smoothstep(0.01, 0.1, rd.y);
+            c = mix(c, cloud_colour(rd, lit), dens * fade * 0.8);
+        }
+    }
+    return c;
+}
+
 fn haze(c: vec3<f32>, dist: f32, rd: vec3<f32>) -> vec3<f32> {
     let f = (1.0 - exp(-dist / 140.0)) * 0.66;
     let hz = mix(vec3(0.70, 0.66, 0.86), vec3(0.98, 0.82, 0.66), pow(max(dot(rd, g.sun.xyz), 0.0), 4.0) * 0.6);
@@ -398,9 +453,10 @@ fn palette_for(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32) -> Palette {
         pal.l = vec3(0.60, 0.74, 1.00);
     } else if (mat < 12.5) {
         // rock: violet shadows, warm grey, sunlit ochre
-        pal.s = vec3(0.24, 0.18, 0.46);
-        pal.m = vec3(0.70, 0.52, 0.42);
-        pal.l = vec3(1.00, 0.86, 0.58);
+        // grey limestone: blue-violet shadow, cool grey, warm sunlit grey
+        pal.s = vec3(0.17, 0.18, 0.36);
+        pal.m = vec3(0.50, 0.50, 0.54);
+        pal.l = vec3(0.90, 0.87, 0.78);
     } else {
         // bushes: deeper, bluer greens than the trees
         pal.s = vec3(0.05, 0.13, 0.28);

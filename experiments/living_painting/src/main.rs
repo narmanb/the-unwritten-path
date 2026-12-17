@@ -48,9 +48,12 @@ mod headless {
         settings.finishing = opt(args, "--finish").map(|v| v != "0").unwrap_or(true);
         settings.motion = opt(args, "--motion").map(|v| v != "0").unwrap_or(true);
         settings.near_detail = opt(args, "--near").map(|v| v != "0").unwrap_or(true);
+        if let Some(c) = opt(args, "--clouds") {
+            settings.cloud_cover = c.parse().unwrap();
+        }
         if let Some(v) = opt(args, "--anim") {
             // e.g. --anim 3,2,3,2 (indices into ANIM_LEVELS for wind, sky, float, brush)
-            for (k, x) in v.split(',').enumerate().take(4) {
+            for (k, x) in v.split(',').enumerate().take(5) {
                 settings.anim[k] = x.parse().unwrap();
             }
         }
@@ -101,6 +104,7 @@ mod headless {
             game.settings.view = s.view;
             game.settings.anim = s.anim;
             game.settings.near_detail = s.near_detail;
+            game.settings.cloud_cover = s.cloud_cover;
             let ui = if with_ui { game.build_ui() } else { Vec::new() };
             let stats = r.render(&device, &queue, &view, w, h, &game.cam, t, tick, s, &ui);
             game.last_stats = stats;

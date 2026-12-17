@@ -55,3 +55,25 @@ fn walker_collides_with_trunks_and_stays_dry() {
     }
     assert!(lake_r(p.x, p.z) > 0.85, "walked into the lake: {}", lake_r(p.x, p.z));
 }
+
+#[test]
+fn walker_cannot_climb_the_cliff_face() {
+    let w = World::build();
+    // stand in front of the middle of the face and walk straight at it
+    let (a, b) = (CLIFF_A, CLIFF_B);
+    let t = (b - a).normalize();
+    let side = glam::Vec2::new(-t.y, t.x);
+    let start = a + t * 22.0 - side * 8.0;
+    let h0 = w.terrain.height(start.x, start.y);
+    let mut p = Vec3::new(start.x, h0 + 1.6, start.y);
+    for _ in 0..300 {
+        p.x += side.x * 0.1;
+        p.z += side.y * 0.1;
+        p = w.collide(p, 0.45);
+    }
+    let climbed = w.terrain.height(p.x, p.z) - h0;
+    assert!(climbed < 4.0, "climbed {climbed} m up the cliff");
+    // and the plateau behind really is high
+    let top = a + t * 22.0 + side * 10.0;
+    assert!(w.terrain.height(top.x, top.y) - h0 > 7.0, "no plateau behind the face");
+}

@@ -1,6 +1,6 @@
 //! Platform-independent game state: walker, input, settings panel, overlay.
 
-use crate::render::{Camera, FrameStats, Settings, View, ANIM_LEVELS, ANIM_NAMES, QUALITY_NAMES, RES_PRESETS};
+use crate::render::{Camera, FrameStats, Settings, View, ANIM_LEVELS, ANIM_NAMES, CLOUD_NAMES, QUALITY_NAMES, RES_PRESETS};
 use crate::ui::UiBuilder;
 use crate::world::{World, EYE_HEIGHT};
 use glam::{Vec2, Vec3};
@@ -29,7 +29,7 @@ pub fn viewpoints() -> Vec<Viewpoint> {
         Viewpoint { name: "Monolith & castle", x: -12.0, z: -2.0, yaw: -0.42, pitch: 0.1 },
         Viewpoint { name: "Floating island", x: 14.0, z: -24.0, yaw: 0.965, pitch: 0.3 },
         Viewpoint { name: "Horizon", x: 30.0, z: 30.0, yaw: 1.75, pitch: 0.02 },
-        Viewpoint { name: "Cliff & bushes", x: -13.0, z: 37.0, yaw: yaw_to(-8.0, -15.0), pitch: 0.06 },
+        Viewpoint { name: "Cliff", x: -6.0, z: 31.0, yaw: yaw_to(-23.0, -8.0), pitch: 0.14 },
     ]
 }
 
@@ -65,6 +65,7 @@ pub enum Action {
     CloseMenu,
     CycleAnim(usize),
     ToggleNear,
+    CycleCloudCover,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -253,6 +254,10 @@ impl Game {
                 }
                 format!("{} {}", ANIM_NAMES[k], anim_label(s.anim[k]))
             }
+            Action::CycleCloudCover => {
+                s.cloud_cover = (s.cloud_cover + 1) % CLOUD_NAMES.len();
+                format!("Clouds: {}", CLOUD_NAMES[s.cloud_cover])
+            }
             Action::ToggleNear => {
                 s.near_detail = !s.near_detail;
                 format!("Near detail {}", on_off(s.near_detail))
@@ -435,7 +440,7 @@ impl Game {
         if !self.menu_open {
             let ah = bh * 0.8;
             let ag = pad * 0.45;
-            for k in 0..4 {
+            for k in 0..ANIM_NAMES.len() {
                 let label = format!("{} {}", ANIM_NAMES[k], anim_label(self.settings.anim[k]));
                 let y = y0 + bh + pad + k as f32 * (ah + ag);
                 self.add_button(&mut ui, [x0, y, bw, ah], &label, Action::CycleAnim(k), panel, text_c, scale);
@@ -478,6 +483,7 @@ impl Game {
                 (format!("Pigment motion: {}", on_off(self.settings.motion)), Action::ToggleMotion),
                 (format!("Finishing: {}", on_off(self.settings.finishing)), Action::ToggleFinish),
                 (format!("Near detail: {}", on_off(self.settings.near_detail)), Action::ToggleNear),
+                (format!("Cloud cover: {}", CLOUD_NAMES[self.settings.cloud_cover]), Action::CycleCloudCover),
                 (format!("Resolution: {}p", RES_PRESETS[self.settings.res_index]), Action::CycleRes(1)),
                 (format!("Quality: {}", QUALITY_NAMES[self.settings.quality]), Action::CycleQuality),
                 (format!("Timing overlay: {}", on_off(self.settings.overlay)), Action::ToggleOverlay),

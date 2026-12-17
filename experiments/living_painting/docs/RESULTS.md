@@ -154,3 +154,26 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
 - **CI**: Maven/Google downloads are now cached for this branch (the Gradle
   action only writes its cache from the default branch), and the Gradle
   step retries twice after a 60 s wait if a download is refused.
+
+## Update 6 — escarpment, boulders, moving clouds
+
+- **Escarpment instead of the lone rock (owner feedback with a reference
+  photo).** The cliff is now part of the terrain: a raised plateau west of
+  the path whose eastern edge is a sheer, ledged face about 10–14 m high,
+  wandering in and out with buttresses and recesses. At both ends it relaxes
+  into grassy slopes, and the plateau behind runs back into the rim hills.
+  Steep ground is painted as grey limestone (strata marks, vertical cracks),
+  with bands of green clinging to it and a grassy fringe along the top. Extra
+  strokes are added on the face in proportion to its extra surface area. The
+  walker can't climb steep faces (`walker_cannot_climb_the_cliff_face` test).
+- **Boulders**: 10 squat weathered stones, half as scree at the cliff foot,
+  half out in the meadows. Bushes: 24.
+- **Clouds**: two layers drifting with the wind, a low puffy one (7 m/s at
+  1x) and a high streaky one (3.5 m/s, slightly different direction), so they
+  move at different speeds. Each layer is painted with its own strokes,
+  generated on the GPU on a grid that travels with the clouds, so each mark
+  rides along with its cloud. The underpainting and the sky-current strokes
+  carry the same clouds softly. Controls: the on-screen *Clouds* button (speed
+  off → 4x) and *Settings → Cloud cover* (none / few / some / lots).
+  Checked: a 10 s still-camera time-lapse at 3x shows steady drift; mean
+  temporal second difference in the sky band 0.0053.

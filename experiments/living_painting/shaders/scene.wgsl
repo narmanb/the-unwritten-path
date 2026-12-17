@@ -41,12 +41,9 @@ fn obj_bound(id: u32) -> vec4<f32> {
         default: {
             let ti = id - N_FIXED;
             let nt = u32(g.island.w);
-            if (ti == nt) {
-                return vec4(w.misc.xyz + vec3(0.0, 3.0, 0.0), 10.5);
-            }
-            if (ti > nt) {
-                let b = w.bushes[ti - nt - 1u];
-                return vec4(b.xyz, b.w * 1.4 + 0.3);
+            if (ti >= nt) {
+                let b = w.props[ti - nt];
+                return vec4(b.xyz, abs(b.w) * 1.45 + 0.3);
             }
             // the island tree rides the island's bob (castle_c.w)
             let c = w.trees[id - N_FIXED].c;
@@ -65,11 +62,12 @@ fn obj_sdf(id: u32, p: vec3<f32>) -> vec2<f32> {
         default: {
             let ti = id - N_FIXED;
             let nt = u32(g.island.w);
-            if (ti == nt) {
-                return vec2(rock_sdf(p), MAT_ROCK);
-            }
-            if (ti > nt) {
-                return vec2(bush_sdf(w.bushes[ti - nt - 1u], p), MAT_BUSH);
+            if (ti >= nt) {
+                let b = w.props[ti - nt];
+                if (b.w < 0.0) {
+                    return vec2(boulder_sdf(b.xyz, -b.w, p), MAT_ROCK);
+                }
+                return vec2(bush_sdf(b, p), MAT_BUSH);
             }
             return tree_sdf(ti, p);
         }
@@ -103,7 +101,7 @@ fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
     var t1 = tmax;
     let inv = 1.0 / rd;
     let ta = (vec3(-WORLD_HALF, -6.0, -WORLD_HALF) - ro) * inv;
-    let tb = (vec3(WORLD_HALF, 32.0, WORLD_HALF) - ro) * inv;
+    let tb = (vec3(WORLD_HALF, 40.0, WORLD_HALF) - ro) * inv;
     let tmn = min(ta, tb);
     let tmx = max(ta, tb);
     t0 = max(t0, max(tmn.x, max(tmn.y, tmn.z)));
@@ -165,7 +163,7 @@ fn trace(ro: vec3<f32>, rd: vec3<f32>, tsteps: i32, osteps: i32, tmax: f32) -> H
             h.mat = MAT_PLAIN;
         }
     }
-    let n_obj = N_FIXED + u32(g.island.w) + 1u + u32(w.misc.w);
+    let n_obj = N_FIXED + u32(g.island.w) + u32(w.misc.w);
     var best_id = -1;
     for (var id = 0u; id < n_obj; id++) {
         let span = sphere_span(ro, rd, obj_bound(id));
@@ -223,7 +221,7 @@ fn ground_marks(p: vec3<f32>, n: vec3<f32>, flow_angle: f32, footprint: f32) -> 
 
 fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3<f32> {
     if (h.mat == MAT_SKY) {
-        return sky_color(rd);
+        return sky_with_clouds(rd);
     }
     let p = ro + rd * h.t;
     var c: vec3<f32>;
@@ -240,10 +238,19 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
         let edge = tx.g + 0.18 * m.x;
         let path = shade(MAT_PATH, p, n, 0.0, m.x * 0.14);
         c = mix(grass, path, smoothstep(0.38, 0.62, edge));
+        // bare rock on the cliff and other steep ground, in strata
+        let rk = rockiness(p, n) * (1.0 - smoothstep(0.3, 0.6, tx.g));
+        if (rk > 0.0) {
+            let strata = noise3(vec3(p.x * 0.3, p.y * 2.2, p.z * 0.3));
+            // vertical cracks and water streaks
+            let crack = smoothstep(0.35, 0.7, noise3(vec3(p.x * 0.8, p.y * 0.1, p.z * 0.8)));
+            let rc = shade(MAT_ROCK, p, n, 0.0, strata * 0.16 + m.x * 0.08 - crack * 0.3);
+            c = mix(c, rc, rk);
+        }
         // flower meadows read as patches of colour where the marks have faded
         let fl = flower_field(p.xz);
         let fl_far = smoothstep(8.0, 30.0, h.t);
-        c = mix(c, flower_color(fl.y), fl.x * (0.12 + 0.2 * fl_far) * (1.0 - smoothstep(0.1, 0.3, tx.g)) * smoothstep(-0.2, 0.3, m.x + 0.2));
+        c = mix(c, flower_color(fl.y), fl.x * (0.12 + 0.2 * fl_far) * (1.0 - smoothstep(0.1, 0.3, tx.g)) * smoothstep(-0.2, 0.3, m.x + 0.2) * (1.0 - rk));
         // broken colour: cool violet and warm yellow notes held in the marks
         c = mix(c, vec3(0.42, 0.36, 0.70), smoothstep(0.35, 0.6, -m.x) * 0.25);
         c = mix(c, vec3(0.98, 0.84, 0.42), smoothstep(0.4, 0.65, m.x) * 0.2 * (1.0 - smoothstep(0.4, 0.6, edge)));

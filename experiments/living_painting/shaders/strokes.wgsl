@@ -105,7 +105,11 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
     let r2 = hash_f(pcg(sbits ^ pcg(u32(k) + 91u)));
     let jitter_amt = select(0.0, g.anim.z, motion > 0.5);
 
-    if (layer > 1.5) {
+    if (layer > 1.5 && mat == MAT_CLOUD) {
+        // cloud strokes are already placed and moved in vs_cloud
+        p = g.cam_pos.xyz + normalize(p) * 900.0;
+        size = size * 900.0;
+    } else if (layer > 1.5) {
         // sky: a direction; strokes ride the currents in world space
         let ph = fract(seed * 13.7 + skt * 0.03 * motion);
         life = sin(ph * PI);
@@ -186,7 +190,7 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
 
     // alpha: sub-pixel fade, layer distance fade, near-camera fade, life
     var alpha = smoothstep(0.45, 1.3, wid_px) * life;
-    let is_terrain = mat < 2.5 || mat == MAT_FLOWER;
+    let is_terrain = mat < 2.5 || mat == MAT_FLOWER || (mat == MAT_ROCK && obj < 0.0);
     let fade_mul = select(2.2, 1.0, is_terrain || mat == MAT_WATER);
     if (layer < 1.5) {
         if (lay < 0.5) {
@@ -234,9 +238,13 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
     let tone_j = (r2 - 0.5) * 0.06 * jitter_amt + 0.07 * min(gust_k, 1.5);
     let rv = hash_f(pcg(sbits + 7u));
     let ra = hash_f(pcg(sbits + 13u));
-    if (layer > 1.5) {
+    if (layer > 1.5 && mat == MAT_CLOUD) {
         let d = normalize(s.a.xyz);
-        c = sky_color(d);
+        var cc = cloud_colour(d, s.c.y) * (0.94 + 0.12 * rv) + tone_j;
+        c = mix(sky_color(d), cc, smoothstep(0.01, 0.12, d.y) * 0.85 + 0.15);
+    } else if (layer > 1.5) {
+        let d = normalize(s.a.xyz);
+        c = sky_with_clouds(d);
         // concentric light/dark rhythm in the swirls
         let ring = sin(dot(d, vec3(13.0, 29.0, 7.0)) + seed * 2.0);
         c *= 0.97 + 0.07 * ring + tone_j;
@@ -317,7 +325,7 @@ fn fs_stroke(i: SOut) -> @location(0) vec4<f32> {
     let info = textureLoad(info_tex, vec2<i32>(i.pos.xy), 0);
     let smat = select(info.g, 1.0, info.g < 2.5 && info.g > 0.5);
     let same = smat == i.mat_obj.x && info.b == i.mat_obj.y;
-    if (i.mat_obj.x == MAT_SKY) {
+    if (i.mat_obj.x == MAT_SKY || i.mat_obj.x == MAT_CLOUD) {
         a *= select(0.0, 1.0, info.r > 9000.0);
     } else if (!same) {
         a *= smoothstep(i.depth - i.tol - 0.4, i.depth - i.tol, info.r);
@@ -387,7 +395,18 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     var mat = MAT_GRASS;
     var mask: f32;
     let fl = flower_field(xz);
-    if (!on_path && tx.g < 0.12 && fl.x > 0.0 && r4 > 1.0 - fl.x * 0.38) {
+    let rk = rockiness(vec3(xz.x, hgt, xz.y), nrm);
+    if (rk > 0.5 && !on_path) {
+        // bare rock: marks along the strata
+        let along = normalize(cross(vec3(0.0, 1.0, 0.0), nrm) + vec3(1e-4, 0.0, 0.0));
+        let downhill = normalize(vec3(0.0, -1.0, 0.0) + nrm * nrm.y + vec3(0.0, 1e-4, 0.0));
+        let a = (r2 - 0.5) * 0.44;
+        dir = normalize(along * cos(a) + downhill * sin(a));
+        ratio = mix(0.3, 0.42, r0);
+        mat = MAT_ROCK;
+        mask = select(select(0.0, 3.0, r5 < 0.75), MASK_DRY_F, r5 < 0.45);
+        p = vec3(xz.x, hgt, xz.y) + nrm * 0.04;
+    } else if (!on_path && tx.g < 0.12 && fl.x > 0.0 && nrm.y > 0.85 && r4 > 1.0 - fl.x * 0.38) {
         // a flower head among the near grass
         len = mix(0.09, 0.14, r3);
         dir = tangent_in_plane(nrm, r2 * 6.28);
@@ -435,6 +454,60 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
 
 const MASK_DRY_F: f32 = 1.0;
 const MASK_TAPER_F: f32 = 2.0;
+
+// ---------------------------------------------------------------- clouds
+// Strokes for the two cloud layers, made on the GPU on a grid in cloud space
+// (which travels with the wind), so each mark rides along with its cloud.
+const CLOUD_N: u32 = 96u;
+
+@vertex
+fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SOut {
+    if (g.clouds.y < -0.5) {
+        return offscreen();
+    }
+    let layer = ii / (CLOUD_N * CLOUD_N);
+    let cell = ii % (CLOUD_N * CLOUD_N);
+    let cs = select(22.0, 34.0, layer == 1u);
+    let hgt = select(CLOUD_H0, CLOUD_H1, layer == 1u);
+    let off = cloud_offset(layer);
+    let cc = g.cam_pos.xz - off;
+    let base = vec2<i32>(floor(cc / cs)) - vec2(i32(CLOUD_N / 2u));
+    let ci = base + vec2(i32(cell % CLOUD_N), i32(cell / CLOUD_N));
+    let h0 = hash3i(ci.x, ci.y, 4049 + i32(layer) * 977);
+    let r0 = hash_f(h0);
+    let r1 = hash_f(pcg(h0 + 1u));
+    let r2 = hash_f(pcg(h0 + 2u));
+    let r3 = hash_f(pcg(h0 + 3u));
+    let r4 = hash_f(pcg(h0 + 4u));
+    let r5 = hash_f(pcg(h0 + 5u));
+    let q = (vec2<f32>(ci) + vec2(r0, r1)) * cs;
+    let dens = cloud_density(q, layer);
+    if (dens < 0.04 || r2 > dens * 1.6) {
+        return offscreen();
+    }
+    let wp = vec3(q.x + off.x, hgt + (r3 - 0.5) * cs * 0.5, q.y + off.y);
+    let rel = wp - g.cam_pos.xyz;
+    let dist = length(rel);
+    let d = rel / dist;
+    if (d.y < 0.012) {
+        return offscreen();
+    }
+    let lit = 1.0 - 0.55 * cloud_density(q + normalize(g.sun.xz) * cs * 2.0, layer);
+    // marks run along the wind, loosely
+    let wdir = normalize(select(vec2(0.8, 0.6), vec2(0.95, 0.31), layer == 1u));
+    let a = (r4 - 0.5) * 0.6;
+    let t2 = vec3(wdir.x * cos(a) - wdir.y * sin(a), 0.0, wdir.x * sin(a) + wdir.y * cos(a));
+    let len = cs * mix(1.2, 1.8, r5) * select(1.0, 1.4, layer == 1u);
+    var s: SIn;
+    // overhead marks would be huge: cap their angular size, keep them soft
+    s.a = vec4(d, min(len / dist, 0.11));
+    s.b = vec4(t2, select(0.62, 0.36, layer == 1u) * mix(0.8, 1.2, r0));
+    s.c = vec4(dens, lit, f32(layer), fract(r3 * 7.13 + r5));
+    s.d = vec4(MAT_CLOUD, 2.0, select(0.0, 4.0, r4 < 0.6), 0.0);
+    var o = stroke_body(vi, s);
+    o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.04, 0.3, dens);
+    return o;
+}
 
 // Diagnostic: stroke coverage / overdraw heat
 @fragment

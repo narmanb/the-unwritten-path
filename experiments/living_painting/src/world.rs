@@ -26,10 +26,13 @@ pub const MAT_ROCK: f32 = 12.0;
 pub const MAT_BUSH: f32 = 13.0;
 pub const MAT_FLOWER: f32 = 14.0;
 
-/// a small rocky cliff left of the path, its face turned toward the start
-pub const ROCK_XZ: Vec2 = Vec2::new(-21.0, 22.0);
-pub const ROCK_ANGLE: f32 = 0.91;
-pub const MAX_BUSHES: usize = 32;
+/// The escarpment: a raised plateau west of the path whose eastern edge is a
+/// sheer, ledged rock face running from CLIFF_A to CLIFF_B. At its ends it
+/// relaxes into grassy slopes. It is part of the terrain height itself.
+pub const CLIFF_A: Vec2 = Vec2::new(-25.0, -2.0);
+pub const CLIFF_B: Vec2 = Vec2::new(-33.0, 44.0);
+/// bushes + boulders sent to the GPU
+pub const MAX_PROPS: usize = 48;
 
 pub const LAKE_CENTER: Vec2 = Vec2::new(34.0, -4.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(16.0, 10.0);
@@ -224,7 +227,7 @@ fn castle_plateau() -> f32 {
 }
 
 pub fn terrain_height_raw(path: &PathLine, x: f32, z: f32) -> (f32, f32, Vec2) {
-    let mut h = height_base(x, z, true);
+    let mut h = height_base(x, z, true) + cliff_add(x, z);
     let (pd, tan, _) = path.query(Vec2::new(x, z));
     let w = smoothstep(2.9, 1.1, pd);
     if w > 0.0 {
@@ -539,29 +542,50 @@ pub fn island_sdf(p: Vec3) -> f32 {
     smin(top, cone, 1.2) + 0.45 * noise3(p * 0.45)
 }
 
-/// The cliff: a tilted block with a sheer face (local +x), a lower step on
-/// each side, horizontal strata and weathering noise.
-pub fn rock_sdf(c: Vec3, p: Vec3) -> f32 {
-    let q0 = p - c;
-    let (s, co) = ROCK_ANGLE.sin_cos();
-    let q = Vec3::new(co * q0.x + s * q0.z, q0.y, -s * q0.x + co * q0.z);
-    // tilted rock masses of different heights, edges rounded
-    let rz = |v: Vec3, a: f32| {
-        let (s, c) = a.sin_cos();
-        Vec3::new(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
-    };
-    let a = sd_box(rz(q - Vec3::new(0.0, 3.2, 0.0), 0.12), Vec3::new(2.6, 4.4, 3.2)) - 0.4;
-    let b = sd_box(rz(q - Vec3::new(-1.6, 2.4, 3.6), -0.1), Vec3::new(2.4, 3.4, 2.0)) - 0.4;
-    let c = sd_box(rz(q - Vec3::new(0.4, 1.6, -3.8), 0.2), Vec3::new(2.2, 2.6, 2.2)) - 0.4;
-    let ledge = sd_box(q - Vec3::new(1.8, 0.3, 1.0), Vec3::new(1.6, 0.9, 2.6)) - 0.3;
-    let mut d = a.min(b).min(c).min(ledge);
-    d += 0.12 * (q.y * 2.6 + 2.0 * noise3(p * 0.35)).sin();
-    d += 0.9 * noise3(p * 0.28) + 0.35 * noise3(p * 0.8) + 0.12 * noise3(p * 2.2);
-    d * 0.55
+/// How much a terrain point reads as bare rock: steep ground, broken up by
+/// noise so patches of green cling to the face (mirrored in common.wgsl).
+pub fn rockiness(p: Vec3, n: Vec3) -> f32 {
+    let steep = smoothstep(0.3, 0.45, (1.0 - n.y) + 0.2 * noise3(p * 0.25));
+    // vegetation clings in bands that follow the strata
+    let veg = smoothstep(0.3, 0.55, noise3(Vec3::new(p.x * 0.18, p.y * 0.8, p.z * 0.18)));
+    steep * (1.0 - 0.9 * veg)
 }
 
-pub fn rock_bound(c: Vec3) -> (Vec3, f32) {
-    (c + Vec3::Y * 3.0, 10.5)
+/// (along the cliff line, signed distance from it: + = plateau side)
+pub fn cliff_coords(x: f32, z: f32) -> (f32, f32) {
+    let ab = CLIFF_B - CLIFF_A;
+    let len = ab.length();
+    let t = ab / len;
+    let side = Vec2::new(-t.y, t.x);
+    let d = Vec2::new(x, z) - CLIFF_A;
+    (d.dot(t), d.dot(side))
+}
+
+/// Height the escarpment adds to the terrain.
+pub fn cliff_add(x: f32, z: f32) -> f32 {
+    let len = (CLIFF_B - CLIFF_A).length();
+    let (u, s0) = cliff_coords(x, z);
+    if s0 < -12.0 || u < -40.0 || u > len + 40.0 {
+        return 0.0;
+    }
+    // the face wanders in and out along its length
+    // buttresses and recesses
+    let s = s0 + 4.0 * noise3(Vec3::new(u * 0.045, 1.7, 0.3)) + 1.3 * noise3(Vec3::new(u * 0.18, 4.1, 0.9));
+    let ends = smoothstep(-16.0, 6.0, u) * smoothstep(len + 16.0, len - 6.0, u);
+    if ends <= 0.0 {
+        return 0.0;
+    }
+    let height = 12.0 * (0.82 + 0.33 * noise3(Vec3::new(u * 0.05, 8.2, 2.0)) + 0.1 * noise3(Vec3::new(u * 0.31, 3.3, 7.0)));
+    // sheer in the middle, a wide grassy slope at the ends
+    let width = 4.4 + (1.0 - ends) * 22.0;
+    let k = smoothstep(-0.5, width - 0.5, s);
+    // ledges: a staircase profile (the flat steps hold grass); the steps
+    // drift up and down along the face so they are not ruled lines
+    let tau = std::f32::consts::TAU;
+    let kk = (k + 0.07 * noise3(Vec3::new(u * 0.09, 2.2, 5.0))).clamp(0.0, 1.0);
+    let f = (kk - (kk * tau * 2.0).sin() / (tau * 2.0) * ends).clamp(0.0, 1.0);
+    let back = smoothstep(4.0, 34.0, s) * 2.5 * noise3(Vec3::new(x * 0.04, 6.6, z * 0.04)).abs();
+    ends * (height * f + back)
 }
 
 pub struct Bush {
@@ -581,6 +605,57 @@ pub fn bush_bound(b: &Bush) -> (Vec3, f32) {
     (b.c, b.r * 1.4 + 0.3)
 }
 
+pub struct Boulder {
+    pub c: Vec3,
+    pub r: f32,
+}
+
+/// a squat, weathered stone (mirrored in common.wgsl)
+pub fn boulder_sdf(c: Vec3, r: f32, p: Vec3) -> f32 {
+    let q = p - c;
+    let e = Vec3::new(q.x, q.y * 1.35, q.z * 1.1).length() - r;
+    (e * 0.72 + 0.22 * r * noise3(p * 0.9 + Vec3::splat(3.1)) + 0.06 * r * noise3(p * 3.0)) * 0.8
+}
+
+pub fn boulder_bound(b: &Boulder) -> (Vec3, f32) {
+    (b.c, b.r * 1.45 + 0.3)
+}
+
+/// a point at the foot of the cliff, `out` metres in front of the face
+fn cliff_foot(u: f32, out: f32) -> Vec2 {
+    let ab = CLIFF_B - CLIFF_A;
+    let t = ab.normalize();
+    let side = Vec2::new(-t.y, t.x);
+    CLIFF_A + t * u - side * out
+}
+
+fn make_boulders(terrain: &Terrain, trees: &[Tree]) -> Vec<Boulder> {
+    let r = |k: u32| hash_f(pcg(k.wrapping_mul(0x9e37_79b9).wrapping_add(0xb01d)));
+    // scree at the cliff foot, then a few out in the meadows
+    let mut spots: Vec<(Vec2, f32)> = Vec::new();
+    for (i, u) in [6.0f32, 13.0, 21.0, 30.0, 38.0].iter().enumerate() {
+        spots.push((cliff_foot(*u + 3.0 * r(i as u32), 2.5 + 3.0 * r(i as u32 + 40)), 0.7 + 0.8 * r(i as u32 + 80)));
+    }
+    for (i, xz) in [Vec2::new(14.0, 47.0), Vec2::new(-14.0, 14.0), Vec2::new(19.0, 9.0), Vec2::new(-8.0, -30.0), Vec2::new(22.0, -26.0)]
+        .iter()
+        .enumerate()
+    {
+        spots.push((*xz, 0.6 + 0.9 * r(i as u32 + 120)));
+    }
+    let mut out = Vec::new();
+    for (xz, rad) in spots {
+        if trees.iter().any(|t| Vec2::new(t.base.x, t.base.z).distance(xz) < 1.5 + rad) {
+            continue;
+        }
+        if terrain.texel(xz.x, xz.y)[1] > 0.3 || terrain.height(xz.x, xz.y) < WATER_Y + 0.2 {
+            continue;
+        }
+        let h = terrain.height(xz.x, xz.y);
+        out.push(Boulder { c: Vec3::new(xz.x, h + 0.15 * rad, xz.y), r: rad });
+    }
+    out
+}
+
 /// Flower meadows: (density 0..1, colour family 0..3) at a ground point.
 pub fn flower_field(x: f32, z: f32) -> (f32, f32) {
     let f = noise3(Vec3::new(x * 0.08, 5.3, z * 0.08)) + 0.35 * noise3(Vec3::new(x * 0.23, 2.1, z * 0.23));
@@ -589,10 +664,10 @@ pub fn flower_field(x: f32, z: f32) -> (f32, f32) {
     (dens, (fam * 4.0).floor().clamp(0.0, 3.0))
 }
 
-fn make_bushes(terrain: &Terrain, trees: &[Tree], marks: &Landmarks, rock_c: Vec3) -> Vec<Bush> {
+fn make_bushes(terrain: &Terrain, trees: &[Tree], marks: &Landmarks, boulders: &[Boulder]) -> Vec<Bush> {
     // anchors: the cliff, trees and the path, so bushes gather where a painter
     // would put them rather than evenly everywhere
-    let mut anchors: Vec<Vec2> = vec![Vec2::new(rock_c.x, rock_c.z); 4];
+    let mut anchors: Vec<Vec2> = vec![cliff_foot(8.0, 4.0), cliff_foot(20.0, 4.0), cliff_foot(33.0, 4.0), cliff_foot(-6.0, 2.0)];
     for t in trees.iter().take(trees.len() - 1) {
         anchors.push(Vec2::new(t.base.x, t.base.z));
     }
@@ -602,7 +677,7 @@ fn make_bushes(terrain: &Terrain, trees: &[Tree], marks: &Landmarks, rock_c: Vec
     let mut out: Vec<Bush> = Vec::new();
     let r = |k: u32| hash_f(pcg(k.wrapping_mul(2_654_435_761).wrapping_add(0x51ed)));
     let mut k = 0u32;
-    while out.len() < 26 && k < 6000 {
+    while out.len() < 24 && k < 6000 {
         k += 1;
         let a = anchors[(r(k * 5) * anchors.len() as f32) as usize % anchors.len()];
         let ang = r(k * 5 + 1) * std::f32::consts::TAU;
@@ -623,8 +698,11 @@ fn make_bushes(terrain: &Terrain, trees: &[Tree], marks: &Landmarks, rock_c: Vec
         if xz.distance(ARCH_XZ) < 9.0 || xz.distance(MONO_XZ) < 8.0 || xz.distance(CASTLE_XZ) < 17.0 {
             continue;
         }
+        if terrain.normal(xz.x, xz.y).y < 0.88 {
+            continue;
+        }
         let c = Vec3::new(xz.x, h + 0.3 * rad, xz.y);
-        if rock_sdf(rock_c, c) < rad + 0.2 {
+        if boulders.iter().any(|b| Vec2::new(b.c.x, b.c.z).distance(xz) < b.r + rad) {
             continue;
         }
         if out.iter().any(|b| Vec2::new(b.c.x, b.c.z).distance(xz) < (b.r + rad) * 0.8) {
@@ -659,8 +737,8 @@ pub struct World {
     pub terrain: Terrain,
     pub trees: Vec<Tree>,
     pub marks: Landmarks,
-    pub rock_c: Vec3,
     pub bushes: Vec<Bush>,
+    pub boulders: Vec<Boulder>,
 }
 
 impl World {
@@ -669,9 +747,9 @@ impl World {
         let terrain = Terrain::generate(&path);
         let trees = make_trees(&terrain);
         let marks = Landmarks::new(&terrain);
-        let rock_c = Vec3::new(ROCK_XZ.x, terrain.height(ROCK_XZ.x, ROCK_XZ.y) - 0.8, ROCK_XZ.y);
-        let bushes = make_bushes(&terrain, &trees, &marks, rock_c);
-        Self { path, terrain, trees, marks, rock_c, bushes }
+        let boulders = make_boulders(&terrain, &trees);
+        let bushes = make_bushes(&terrain, &trees, &marks, &boulders);
+        Self { path, terrain, trees, marks, bushes, boulders }
     }
 
     /// Union of all solid objects (not terrain): (distance, material)
@@ -689,9 +767,15 @@ impl World {
         if i < best.0 {
             best = (i, MAT_ISLAND);
         }
-        let r = rock_sdf(self.rock_c, p);
-        if r < best.0 {
-            best = (r, MAT_ROCK);
+        for b in &self.boulders {
+            let (c, br) = boulder_bound(b);
+            if (p - c).length() - br > best.0 {
+                continue;
+            }
+            let d = boulder_sdf(b.c, b.r, p);
+            if d < best.0 {
+                best = (d, MAT_ROCK);
+            }
         }
         for b in &self.bushes {
             let (c, br) = bush_bound(b);
@@ -734,6 +818,16 @@ impl World {
                         p.z += n.y * (radius - d);
                     }
                 }
+            }
+            // cliffs and very steep ground can't be walked up
+            let e = 0.3;
+            let gx = (self.terrain.height(p.x + e, p.z) - self.terrain.height(p.x - e, p.z)) / (2.0 * e);
+            let gz = (self.terrain.height(p.x, p.z + e) - self.terrain.height(p.x, p.z - e)) / (2.0 * e);
+            let grad = Vec2::new(gx, gz);
+            if grad.length() > 1.4 {
+                let down = -grad.normalize();
+                p.x += down.x * 0.25;
+                p.z += down.y * 0.25;
             }
             // keep out of deep water
             let lr = lake_r(p.x, p.z);

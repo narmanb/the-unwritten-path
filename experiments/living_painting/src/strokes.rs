@@ -110,7 +110,12 @@ fn terrain_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                 let nrm = t.normal(x, z);
                 let edge = tx[1] + 0.22 * (rng.f() - 0.5);
                 let on_path = edge > 0.5;
-                if blades && (on_path || tx[1] > 0.3) {
+                let rk = rockiness(Vec3::new(x, h, z), nrm);
+                if blades && (on_path || tx[1] > 0.3 || rk > 0.3) {
+                    continue;
+                }
+                if rk > 0.5 && !on_path {
+                    out.push(rock_mark(Vec3::new(x, h, z), nrm, rng.range(lmin, lmax), layer, rng));
                     continue;
                 }
                 let seed = rng.f();
@@ -141,6 +146,64 @@ fn terrain_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                 };
                 let ratio = if on_path { rng.range(0.34, 0.46) } else { rng.range(0.26, 0.38) };
                 out.push(mk(p, len, dir, ratio, nrm, seed, mat, -1, layer, mask, tx[2]));
+            }
+        }
+    }
+}
+
+/// a mark on bare rock: mostly along the strata, some down the face
+fn rock_mark(p: Vec3, nrm: Vec3, len: f32, layer: f32, rng: &mut Rng) -> Stroke {
+    let along = Vec3::Y.cross(nrm).normalize_or_zero();
+    let downhill = (-Vec3::Y - nrm * (-nrm.y)).normalize_or_zero();
+    let mut d = if rng.f() < 0.72 || downhill.length_squared() < 0.5 {
+        let a = rng.range(-0.22, 0.22);
+        (along * a.cos() + downhill * a.sin()).normalize_or_zero()
+    } else {
+        downhill
+    };
+    if d.length_squared() < 0.5 {
+        d = tangent_in_plane(nrm, rng.range(0.0, 6.28));
+    }
+    let r = rng.f();
+    let mask = if r < 0.45 { MASK_DRY } else if r < 0.75 { MASK_SPLIT } else { MASK_OIL };
+    mk(p + nrm * 0.04, len, d, rng.range(0.3, 0.42), nrm, rng.f(), MAT_ROCK, -1, layer, mask, 0.0)
+}
+
+/// Steep ground has far more surface per square metre of map than flat
+/// ground, so the regular terrain grid leaves the cliff face sparse. This
+/// adds marks there in proportion to the extra area.
+fn cliff_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
+    let t = &world.terrain;
+    let step = 0.15;
+    let (x0, x1, z0, z1) = (-44.0, -12.0, -24.0, 64.0);
+    let nx = ((x1 - x0) / step) as i32;
+    let nz = ((z1 - z0) / step) as i32;
+    for j in 0..nz {
+        for i in 0..nx {
+            let x = x0 + (i as f32 + rng.f()) * step;
+            let z = z0 + (j as f32 + rng.f()) * step;
+            let roll = rng.f();
+            let nrm = t.normal(x, z);
+            let extra_area = 1.0 / nrm.y.max(0.12) - 1.0;
+            if extra_area < 0.25 {
+                continue;
+            }
+            for (spacing, lmin, lmax, layer) in [(0.34, 0.42, 0.66, LAYER_FINE), (1.0, 1.0, 1.6, LAYER_COARSE)] {
+                let prob = extra_area * (step / spacing) * (step / spacing);
+                if roll > prob {
+                    continue;
+                }
+                let h = t.height(x, z);
+                let p = Vec3::new(x, h, z);
+                if rockiness(p, nrm) > 0.5 {
+                    out.push(rock_mark(p, nrm, rng.range(lmin, lmax), layer, rng));
+                } else {
+                    // grass clinging to the ledges, laid along the contour
+                    let dir = tangent_in_plane(nrm, nrm.x.atan2(-nrm.z) + rng.range(-0.3, 0.3));
+                    let r = rng.f();
+                    let mask = if r < 0.4 { MASK_DRY } else if r < 0.75 { MASK_TAPER } else { MASK_SPLIT };
+                    out.push(mk(p + nrm * 0.03, rng.range(lmin, lmax), dir, rng.range(0.26, 0.38), nrm, rng.f(), MAT_GRASS, -1, layer, mask, t.texel(x, z)[2]));
+                }
             }
         }
     }
@@ -322,7 +385,6 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
         Obj { f: Box::new(|p| monolith_sdf(l, p) / 0.6), bound: mono_bound(l), id: 1 },
         Obj { f: Box::new(|p| castle_sdf(l, p).0), bound: castle_bound(l), id: 2 },
         Obj { f: Box::new(island_sdf), bound: island_bound(), id: 3 },
-        Obj { f: Box::new(|p| rock_sdf(world.rock_c, p) / 0.55), bound: rock_bound(world.rock_c), id: 4 + world.trees.len() as i32 },
     ];
     for o in objs.iter() {
         for (spacing, lmin, lmax, layer) in [(0.85, 1.1, 1.7, LAYER_COARSE), (0.42, 0.5, 0.8, LAYER_FINE)] {
@@ -407,8 +469,38 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
     }
 }
 
+fn boulder_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
+    // boulders come after the bushes in the GPU prop list
+    let first = 4 + world.trees.len() as i32 + world.bushes.len() as i32;
+    for (bi, b) in world.boulders.iter().enumerate() {
+        let f = |p: Vec3| boulder_sdf(b.c, b.r, p) / 0.8;
+        let (c, r) = boulder_bound(b);
+        for (spacing, lmin, lmax, layer) in [(0.4, 0.5, 0.8, LAYER_COARSE), (0.2, 0.25, 0.4, LAYER_FINE)] {
+            let n = (2.0 * r / spacing) as i32;
+            for k in 0..n {
+                for j in 0..n {
+                    for i in 0..n {
+                        let cell = c - Vec3::splat(r) + Vec3::new(i as f32 + 0.5, j as f32 + 0.5, k as f32 + 0.5) * spacing;
+                        if f(cell).abs() > spacing * 0.75 {
+                            continue;
+                        }
+                        let guess = cell + Vec3::new(rng.f() - 0.5, rng.f() - 0.5, rng.f() - 0.5) * spacing;
+                        let Some((p, nrm)) = project(&f, guess) else { continue };
+                        if p.y < world.terrain.height(p.x, p.z) - 0.05 {
+                            continue;
+                        }
+                        let mut s = rock_mark(p, nrm, rng.range(lmin, lmax), layer, rng);
+                        s.d[0] = pack_mat(MAT_ROCK, first + bi as i32);
+                        out.push(s);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn bush_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
-    let first = 5 + world.trees.len() as i32;
+    let first = 4 + world.trees.len() as i32;
     for (bi, b) in world.bushes.iter().enumerate() {
         let f = |p: Vec3| bush_sdf(b, p) / 0.7;
         let (c, r) = bush_bound(b);
@@ -474,6 +566,9 @@ fn flower_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                 continue;
             }
             let nrm = t.normal(x, z);
+            if nrm.y < 0.85 {
+                continue;
+            }
             let p = Vec3::new(x, h + 0.2, z);
             let dir = tangent_in_plane(nrm, rng.range(0.0, 6.28));
             let extra = fam + 0.1 + 0.8 * rng.f();
@@ -539,6 +634,8 @@ impl StrokeSet {
         tree_strokes(world, &mut ground, &mut rng);
         landmark_strokes(world, &mut ground, &mut rng);
         bush_strokes(world, &mut ground, &mut rng);
+        boulder_strokes(world, &mut ground, &mut rng);
+        cliff_strokes(world, &mut ground, &mut rng);
         flower_strokes(world, &mut ground, &mut rng);
 
         // bucket by chunk and layer, shuffled inside each bucket so a budget

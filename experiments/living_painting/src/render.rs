@@ -3,7 +3,7 @@
 use crate::atlas;
 use crate::strokes::{Stroke, StrokeSet};
 use crate::ui::{self, UiVertex};
-use crate::world::{World, MAX_BLOBS, MAX_BUSHES, MAX_TREES, TreeKind, HM_RES};
+use crate::world::{World, MAX_BLOBS, MAX_PROPS, MAX_TREES, TreeKind, HM_RES};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,23 +43,29 @@ pub struct Settings {
     pub motion: bool,
     pub finishing: bool,
     pub overlay: bool,
-    /// animation strength indices into ANIM_LEVELS: wind, sky, float, brush
-    pub anim: [usize; 4],
+    /// animation strength indices into ANIM_LEVELS: wind, sky, float, brush, clouds
+    pub anim: [usize; 5],
     /// GPU-generated small marks on the ground near the camera
     pub near_detail: bool,
+    /// 0 none, 1 few, 2 some, 3 lots
+    pub cloud_cover: usize,
 }
 
+pub const CLOUD_NAMES: [&str; 4] = ["none", "few", "some", "lots"];
+
 pub const ANIM_LEVELS: [f32; 6] = [0.0, 0.5, 1.0, 2.0, 3.0, 4.0];
-pub const ANIM_NAMES: [&str; 4] = ["Wind", "Sky", "Float", "Brush"];
+pub const ANIM_NAMES: [&str; 5] = ["Wind", "Sky", "Float", "Brush", "Clouds"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, anim: [2, 2, 2, 2], near_detail: true }
+        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, anim: [2, 2, 2, 2, 2], near_detail: true, cloud_cover: 2 }
     }
 }
 
 /// 128 x 128 world cells around the camera, two marks per cell (see vs_near)
 const NEAR_INSTANCES: u32 = 128 * 128 * 2;
+/// two cloud layers of 96 x 96 cells (see vs_cloud)
+const CLOUD_INSTANCES: u32 = 96 * 96 * 2;
 
 pub struct QualityParams {
     pub steps: f32,
@@ -113,6 +119,7 @@ struct Globals {
     castle_c: [f32; 4],
     island: [f32; 4],
     anim: [f32; 4],
+    clouds: [f32; 4],
 }
 
 #[repr(C)]
@@ -129,10 +136,10 @@ struct TreeData {
 struct WorldData {
     trees: [TreeData; MAX_TREES],
     blobs: [[f32; 4]; MAX_BLOBS],
-    /// cliff centre xyz, number of bushes
+    /// w = number of props
     misc: [f32; 4],
-    /// bush centre xyz, radius
-    bushes: [[f32; 4]; MAX_BUSHES],
+    /// bushes then boulders: centre xyz, radius (negative = boulder)
+    props: [[f32; 4]; MAX_PROPS],
 }
 
 #[repr(C)]
@@ -257,7 +264,9 @@ pub struct Renderer {
     coverage_pipe: wgpu::RenderPipeline,
     near_pipe: wgpu::RenderPipeline,
     near_coverage_pipe: wgpu::RenderPipeline,
-    anim_clock: [f32; 2],
+    cloud_pipe: wgpu::RenderPipeline,
+    cloud_coverage_pipe: wgpu::RenderPipeline,
+    anim_clock: [f32; 3],
     last_time: Option<f32>,
     post_pipe: wgpu::RenderPipeline,
     ui_pipe: wgpu::RenderPipeline,
@@ -332,11 +341,15 @@ impl Renderer {
                 d: [first as f32, (blob_i - first) as f32, t.height(), 0.0],
             };
         }
-        let nb = world.bushes.len().min(MAX_BUSHES);
-        wd.misc = [world.rock_c.x, world.rock_c.y, world.rock_c.z, nb as f32];
-        for (i, b) in world.bushes.iter().take(nb).enumerate() {
-            wd.bushes[i] = [b.c.x, b.c.y, b.c.z, b.r];
-        }
+        let props: Vec<[f32; 4]> = world
+            .bushes
+            .iter()
+            .map(|b| [b.c.x, b.c.y, b.c.z, b.r])
+            .chain(world.boulders.iter().map(|b| [b.c.x, b.c.y, b.c.z, -b.r]))
+            .take(MAX_PROPS)
+            .collect();
+        wd.misc = [0.0, 0.0, 0.0, props.len() as f32];
+        wd.props[..props.len()].copy_from_slice(&props);
         let world_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("world"),
             size: std::mem::size_of::<WorldData>() as u64,
@@ -558,14 +571,15 @@ impl Renderer {
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let inst_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Stroke>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs };
         let strip = wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() };
-        let mk_stroke = |fs: &str, blend: wgpu::BlendState, near: bool| {
+        let mk_stroke = |fs: &str, blend: wgpu::BlendState, vs: &str| {
+            let near = vs != "vs_stroke";
             let inst = [Some(inst_layout.clone())];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&stroke_layout),
                 vertex: wgpu::VertexState {
                     module: &stroke_mod,
-                    entry_point: Some(if near { "vs_near" } else { "vs_stroke" }),
+                    entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers: if near { &[] } else { &inst },
                 },
@@ -582,14 +596,16 @@ impl Renderer {
                 cache: None,
             })
         };
-        let stroke_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, false);
-        let near_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, true);
+        let stroke_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, "vs_stroke");
+        let near_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, "vs_near");
+        let cloud_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, "vs_cloud");
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::OVER,
         };
-        let coverage_pipe = mk_stroke("fs_coverage", additive, false);
-        let near_coverage_pipe = mk_stroke("fs_coverage", additive, true);
+        let coverage_pipe = mk_stroke("fs_coverage", additive, "vs_stroke");
+        let near_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_near");
+        let cloud_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_cloud");
 
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&post_bgl)], immediate_size: 0 });
         let post_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -642,7 +658,9 @@ impl Renderer {
             coverage_pipe,
             near_pipe,
             near_coverage_pipe,
-            anim_clock: [0.0; 2],
+            cloud_pipe,
+            cloud_coverage_pipe,
+            anim_clock: [0.0; 3],
             last_time: None,
             post_pipe,
             ui_pipe,
@@ -763,11 +781,14 @@ impl Renderer {
             _ => 0.0,
         };
         if self.last_time.is_none() {
-            self.anim_clock = [time, time];
+            // start each clock where it would be had it always run at this speed
+            self.anim_clock = [time * (0.4 + 0.6 * lv[0]) * m, time * lv[1] * m, time * lv[4] * m];
         }
         self.last_time = Some(time);
         self.anim_clock[0] += dt * (0.4 + 0.6 * lv[0]) * m;
         self.anim_clock[1] += dt * lv[1] * m;
+        self.anim_clock[2] += dt * lv[4] * m;
+        let cover = [-1.0, -0.12, 0.0, 0.14][settings.cloud_cover.min(3)];
         let fl = lv[2] * m;
         let island_bob = fl * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
         let arch_bob = fl * 0.35 * (time * 0.52 + 1.0).sin();
@@ -789,6 +810,7 @@ impl Renderer {
             castle_c: [self.world_consts[2][0], self.world_consts[2][1], self.world_consts[2][2], island_bob],
             island: [self.world_consts[3][0], self.world_consts[3][1] + island_bob, self.world_consts[3][2], self.world_consts[3][3]],
             anim: [self.anim_clock[0], self.anim_clock[1], lv[3], near_r],
+            clouds: [self.anim_clock[2], cover, 0.0, 0.0],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&g));
         let post = PostU {
@@ -886,6 +908,14 @@ impl Renderer {
                 pass.draw(0..4, self.set.sky_start..self.set.sky_start + self.set.sky_count);
                 stats.strokes_submitted += self.set.sky_count;
                 stats.draw_calls += 1;
+                if settings.cloud_cover > 0 && settings.layers & 1 != 0 {
+                    // clouds over the sky currents, both layers in one draw
+                    pass.set_pipeline(if coverage { &self.cloud_coverage_pipe } else { &self.cloud_pipe });
+                    pass.draw(0..4, 0..CLOUD_INSTANCES);
+                    stats.strokes_submitted += CLOUD_INSTANCES;
+                    stats.draw_calls += 1;
+                    pass.set_pipeline(if coverage { &self.coverage_pipe } else { &self.stroke_pipe });
+                }
                 for (k, (bit, fade, budget)) in [
                     (1u32, qp.coarse_fade, qp.coarse_budget),
                     (1, qp.coarse_fade * 2.2, qp.coarse_budget),

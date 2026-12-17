@@ -196,10 +196,23 @@ fn height_base(x: f32, z: f32, detail: bool) -> f32 {
     let east = smoothstep(0.25, 0.9, dir.x) * smoothstep(-0.7, 0.2, -dir.y.abs() + 0.55);
     let rim_h = (8.0 + 7.0 * fbm2(dir.x * 2.3 + 5.0, dir.y * 2.3 - 3.0, 3)) * (1.0 - 1.15 * east);
     h += smoothstep(56.0, 94.0, r) * rim_h;
-    // ridge under the castle
+    // a hill under the castle with a flat top for it to stand on
     let dc = Vec2::new(x, z) - CASTLE_XZ;
     h += 7.5 * (-dc.length_squared() / 420.0).exp();
+    let flat = smoothstep(15.0, 9.0, dc.length());
+    if flat > 0.0 {
+        h = lerp(h, castle_plateau(), flat);
+    }
     h
+}
+
+fn castle_plateau() -> f32 {
+    let (x, z) = (CASTLE_XZ.x, CASTLE_XZ.y);
+    let r = (x * x + z * z).sqrt();
+    let dir = Vec2::new(x, z) / r;
+    let east = smoothstep(0.25, 0.9, dir.x) * smoothstep(-0.7, 0.2, -dir.y.abs() + 0.55);
+    let rim_h = (8.0 + 7.0 * fbm2(dir.x * 2.3 + 5.0, dir.y * 2.3 - 3.0, 3)) * (1.0 - 1.15 * east);
+    1.1 + 1.7 * fbm2(x * 0.021 + 3.1, z * 0.021 - 1.7, 4) + smoothstep(56.0, 94.0, r) * rim_h + 7.5
 }
 
 pub fn terrain_height_raw(path: &PathLine, x: f32, z: f32) -> (f32, f32, Vec2) {
@@ -315,12 +328,23 @@ fn make_tree(terrain: &Terrain, x: f32, z: f32, kind: TreeKind, height: f32, see
             let c = base + Vec3::Y * (height - crown_r * 0.9) + lean;
             top = c - Vec3::Y * crown_r * 0.2;
             trunk_r = 0.17 + height * 0.025;
-            blobs.push((c, crown_r * 0.66));
-            for k in 0..8 {
-                let a = k as f32 * 0.785 + r(10 + k) * 0.7;
-                let e = (r(20 + k) - 0.4) * 1.2;
-                let d = Vec3::new(a.cos() * e.cos(), e.sin() * 0.75, a.sin() * e.cos());
-                blobs.push((c + d * crown_r * (0.5 + 0.22 * r(40 + k)), crown_r * (0.3 + 0.2 * r(30 + k))));
+            // an irregular crown: a lopsided two-part core, lobes at uneven angles,
+            // one heavy side and a stretched/squashed silhouette that differs per tree
+            let sx = 0.85 + 0.4 * r(3);
+            let sy = 0.78 + 0.3 * r(4);
+            let heavy = r(5) * std::f32::consts::TAU;
+            let core = Vec3::new(heavy.cos(), 0.0, heavy.sin()) * crown_r * 0.22;
+            blobs.push((c + core, crown_r * 0.55));
+            blobs.push((c - core * 1.3 + Vec3::Y * crown_r * (0.12 - 0.25 * r(6)), crown_r * 0.45));
+            for k in 0..7 {
+                let a = heavy + std::f32::consts::PI * 0.15 + k as f32 * 0.9 + (r(10 + k) - 0.5) * 1.1;
+                let e = (r(20 + k) - 0.35) * 1.3;
+                // lobes on the heavy side sit further out and are bigger
+                let side = 0.5 + 0.5 * (a - heavy).cos();
+                let d = Vec3::new(a.cos() * e.cos() * sx, e.sin() * 0.8 * sy, a.sin() * e.cos() * sx);
+                let dist = crown_r * (0.45 + 0.3 * r(40 + k) + 0.18 * side);
+                let size = crown_r * (0.22 + 0.22 * r(30 + k) + 0.1 * side);
+                blobs.push((c + d * dist, size));
             }
         }
         TreeKind::Cypress => {
@@ -355,6 +379,13 @@ fn make_tree(terrain: &Terrain, x: f32, z: f32, kind: TreeKind, height: f32, see
     let bound_c = (lo + hi) * 0.5;
     let bound_r = (hi - lo).length() * 0.5;
     Tree { base, top, trunk_r, kind, blobs, bound_c, bound_r }
+}
+
+impl Tree {
+    /// top of the crown above the base; the wind sway grows with height over this
+    pub fn height(&self) -> f32 {
+        (self.blobs.iter().map(|b| b.0.y + b.1).fold(0.0f32, f32::max) - self.base.y).max(1.0)
+    }
 }
 
 pub fn make_trees(terrain: &Terrain) -> Vec<Tree> {
@@ -483,13 +514,8 @@ pub fn castle_sdf(l: &Landmarks, p: Vec3) -> (f32, f32) {
     let tc = q - Vec3::new(-1.0, 0.0, 4.2);
     let tower_c = sd_cyl_y(tc, 1.1, 0.0, 10.5);
     let roof_c = sd_cone_y(tc, 1.5, 10.3, 13.5);
-    // floating rock with an upside-down tower hanging from it
-    let fr = q - Vec3::new(10.0, 31.0, -6.0);
-    let rock = (Vec3::new(fr.x, fr.y * 1.8, fr.z).length() - 3.6) * 0.55 + 0.25 * noise3(p * 0.7);
-    let hang = sd_cyl_y(fr, 1.1, -9.0, 0.0);
-    let hang_roof = sd_cone_y(fr, 1.5, -8.8, -12.6);
-    let walls = keep.min(tower_a).min(tower_b).min(tower_c).min(hang).min(rock);
-    let roofs = roof_a.min(roof_b).min(roof_c).min(hang_roof);
+    let walls = keep.min(tower_a).min(tower_b).min(tower_c);
+    let roofs = roof_a.min(roof_b).min(roof_c);
     if roofs < walls {
         (roofs, MAT_ROOF)
     } else {
@@ -512,7 +538,7 @@ pub fn mono_bound(l: &Landmarks) -> (Vec3, f32) {
     (l.mono_c + Vec3::new(2.5, 11.0, 0.0), 14.0)
 }
 pub fn castle_bound(l: &Landmarks) -> (Vec3, f32) {
-    (l.castle_c + Vec3::new(2.0, 13.0, -1.0), 27.0)
+    (l.castle_c + Vec3::new(2.0, 12.0, 0.0), 17.5)
 }
 pub fn island_bound() -> (Vec3, f32) {
     (ISLAND + Vec3::new(0.0, -3.5, 0.0), 10.5)

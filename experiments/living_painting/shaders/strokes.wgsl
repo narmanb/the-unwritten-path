@@ -126,7 +126,8 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
         let phase = dot(p.xz, vec2(0.11, 0.07));
         let gust = 0.5 + 0.5 * sin(wt * 0.7 - phase * 1.3);
         let wd = normalize(vec3(0.8, 0.0, 0.6));
-        p += wd * wind * sway * (0.18 + 0.3 * gust) * (sin(wt * 1.4 - phase) * 0.6 + 0.4);
+        // same sway as the underpainting tree (tree_wind), so no still ghost shows through
+        p += tree_wind(u32(obj - 4.0), p.y);
         p.y += wind * sway * 0.06 * sin(wt * 2.3 + seed * 6.0);
         flutter = wind * select(0.0, 0.16, mat == MAT_FOLIAGE) * sway * sin(wt * 3.3 + seed * 40.0) * (0.4 + gust);
     } else if (is_grass) {

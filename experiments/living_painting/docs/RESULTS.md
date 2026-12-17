@@ -119,3 +119,17 @@ difference 0.0138 (before 0.0120); bottom 40% of the screen 0.0199 (before
 0.0155); pixels toggling > 0.08: 1.41% (before 1.23%). Most of the rise is
 expected from the much finer detail in the foreground, but some of it may be
 visible shimmer — to be judged on the phone. Not yet verified on a phone.
+
+## Update 4 — swaying underpainting, castle, irregular crowns
+
+- **Still "ghost" behind wind-blown trees (owner report).** The strokes swayed
+  but the underpainting tree under them did not, so at high Wind the static
+  base shape showed through. Both now use one shared sway function
+  (`tree_wind`): the underpainting tree is sheared by exactly the same amount
+  as its strokes. Checked in local renders at Wind 4x: no static shape showed.
+- **Castle (owner report).** Removed the floating rock with the upside-down
+  tower, and gave the castle a flat hilltop (the terrain is flattened within
+  9–15 m of it).
+- **Round tree crowns.** Each one is now different: a lopsided two-part core,
+  lobes at uneven angles with one heavier side, its own stretch or squash, and
+  added large-scale lumpiness.

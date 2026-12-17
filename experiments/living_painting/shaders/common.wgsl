@@ -175,12 +175,8 @@ fn castle_sdf(p: vec3<f32>) -> vec2<f32> {
     let tc = q - vec3(-1.0, 0.0, 4.2);
     let tower_c = sd_cyl_y(tc, 1.1, 0.0, 10.5);
     let roof_c = sd_cone_y(tc, 1.5, 10.3, 13.5);
-    let fr = q - vec3(10.0, 31.0, -6.0);
-    let rock = (length(vec3(fr.x, fr.y * 1.8, fr.z)) - 3.6) * 0.55 + 0.25 * noise3(p * 0.7);
-    let hang = sd_cyl_y(fr, 1.1, -9.0, 0.0);
-    let hang_roof = sd_cone_y(fr, 1.5, -8.8, -12.6);
-    let walls = min(min(min(keep, tower_a), min(tower_b, tower_c)), min(hang, rock));
-    let roofs = min(min(roof_a, roof_b), min(roof_c, hang_roof));
+    let walls = min(min(keep, tower_a), min(tower_b, tower_c));
+    let roofs = min(min(roof_a, roof_b), roof_c);
     if (roofs < walls) {
         return vec2(roofs, MAT_ROOF);
     }
@@ -194,10 +190,33 @@ fn island_sdf(p: vec3<f32>) -> f32 {
     return smin(top, cone, 1.2) + 0.45 * noise3(p * 0.45);
 }
 
+// Wind sway of tree i at height y: a horizontal shear growing with height.
+// Shared by the underpainting (tree_sdf) and the strokes, so the painted
+// tree and its brush marks always move together.
+fn tree_wind(i: u32, y: f32) -> vec3<f32> {
+    let t = w.trees[i];
+    let sway = clamp((y - t.a.y) / t.d.z, 0.0, 1.0);
+    let wind = g.sun.w * g.q.z;
+    let wt = g.anim.x;
+    let phase = dot(t.a.xz, vec2(0.11, 0.07));
+    let gust = 0.5 + 0.5 * sin(wt * 0.7 - phase * 1.3);
+    let wd = vec3(0.8, 0.0, 0.6);
+    return wd * wind * sway * sway * (0.18 + 0.3 * gust) * (sin(wt * 1.4 - phase) * 0.6 + 0.4);
+}
+
+// largest sideways reach of the sway (for bounds and step safety)
+fn tree_wind_max() -> f32 {
+    return 0.48 * g.sun.w * g.q.z;
+}
+
 fn tree_sdf(i: u32, p_in: vec3<f32>) -> vec2<f32> {
     let t = w.trees[i];
     // the tree on the floating island rides along with it
-    let p = p_in - vec3(0.0, select(0.0, g.castle_c.w, f32(i) == g.arch_c.w), 0.0);
+    var p = p_in - vec3(0.0, select(0.0, g.castle_c.w, f32(i) == g.arch_c.w), 0.0);
+    // undo the wind shear (exact: it only moves points sideways)
+    p -= tree_wind(i, p.y);
+    // the shear stretches distances a little; step a bit shorter to stay safe
+    let lip = 1.0 / (1.0 + 2.0 * tree_wind_max() / t.d.z);
     let pa = p - t.a.xyz;
     let ba = t.b.xyz - t.a.xyz;
     let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
@@ -210,11 +229,12 @@ fn tree_sdf(i: u32, p_in: vec3<f32>) -> vec2<f32> {
         let d = length(p - b.xyz) - b.w;
         crown = select(smin(crown, d, 0.6), d, k == 0u);
     }
-    crown += 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7);
+    let lumpy = select(0.0, 0.35, t.b.w < 0.5);
+    crown += 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7) + lumpy * noise3(p * 0.42 + vec3(17.0));
     if (crown < trunk) {
-        return vec2(crown, MAT_FOLIAGE);
+        return vec2(crown * lip, MAT_FOLIAGE);
     }
-    return vec2(trunk, MAT_BARK);
+    return vec2(trunk * lip, MAT_BARK);
 }
 
 // ------------------------------------------------------------------ palette & light

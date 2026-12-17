@@ -325,7 +325,7 @@ impl Renderer {
                 a: [t.base.x, t.base.y, t.base.z, t.trunk_r],
                 b: [t.top.x, t.top.y, t.top.z, kind],
                 c: [t.bound_c.x, t.bound_c.y, t.bound_c.z, t.bound_r],
-                d: [first as f32, (blob_i - first) as f32, 0.0, 0.0],
+                d: [first as f32, (blob_i - first) as f32, t.height(), 0.0],
             };
         }
         let world_buf = device.create_buffer(&wgpu::BufferDescriptor {

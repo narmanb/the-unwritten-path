@@ -212,14 +212,15 @@ fn project(f: &dyn Fn(Vec3) -> f32, mut p: Vec3) -> Option<(Vec3, Vec3)> {
 fn tree_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
     for (ti, tree) in world.trees.iter().enumerate() {
         let obj = ti as i32 + 4;
-        let height = (tree.blobs.iter().map(|b| b.0.y + b.1).fold(0.0f32, f32::max) - tree.base.y).max(1.0);
+        let height = tree.height();
+        let lumpy = if tree.kind == TreeKind::Round { 0.35 } else { 0.0 };
         let crown = |p: Vec3| {
             let mut c = f32::MAX;
             for (bc, r) in &tree.blobs {
                 let d = (p - *bc).length() - r;
                 c = if c == f32::MAX { d } else { smin_pub(c, d, 0.6) };
             }
-            c + 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7)
+            c + 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7) + lumpy * noise3(p * 0.42 + Vec3::splat(17.0))
         };
         let swirl = rng.range(-0.6, 0.6);
         // foliage: coarse and fine shells plus a darker inner layer for depth

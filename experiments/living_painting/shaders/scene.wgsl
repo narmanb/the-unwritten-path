@@ -36,13 +36,13 @@ fn obj_bound(id: u32) -> vec4<f32> {
     switch id {
         case 0u: { return vec4(g.arch_c.xyz + vec3(0.0, 1.4, 0.0), 5.4 + 0.85 + 2.4); }
         case 1u: { return vec4(g.mono_c.xyz + vec3(2.5, 11.0, 0.0), 14.0); }
-        case 2u: { return vec4(g.castle_c.xyz + vec3(2.0, 13.0, -1.0), 27.0); }
+        case 2u: { return vec4(g.castle_c.xyz + vec3(2.0, 12.0, 0.0), 17.5); }
         case 3u: { return vec4(g.island.xyz + vec3(0.0, -3.5, 0.0), 10.5); }
         default: {
             // the island tree rides the island's bob (castle_c.w)
             let c = w.trees[id - N_FIXED].c;
             let bob = select(0.0, g.castle_c.w, f32(id - N_FIXED) == g.arch_c.w);
-            return vec4(c.xyz + vec3(0.0, bob, 0.0), c.w + 0.1);
+            return vec4(c.xyz + vec3(0.0, bob, 0.0), c.w + 0.1 + tree_wind_max());
         }
     }
 }

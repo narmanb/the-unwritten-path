@@ -144,7 +144,7 @@ fn arch_sdf(p: vec3<f32>) -> f32 {
     let ang = atan2(q.x, q.y);
     let wedge = (abs(ang) - 0.36) * length(q.xy);
     let cut = max(ring, -wedge);
-    let q2 = q - vec3(0.0, 2.9, 0.0);
+    let q2 = q - vec3(0.0, 2.9 + g.mono_c.w, 0.0);
     let ring2 = sd_torus_xy(q2, 5.4, 0.85);
     let ang2 = atan2(q2.x, q2.y);
     let wedge2 = (abs(ang2) - 0.27) * length(q2.xy);
@@ -193,8 +193,10 @@ fn island_sdf(p: vec3<f32>) -> f32 {
     return smin(top, cone, 1.2) + 0.45 * noise3(p * 0.45);
 }
 
-fn tree_sdf(i: u32, p: vec3<f32>) -> vec2<f32> {
+fn tree_sdf(i: u32, p_in: vec3<f32>) -> vec2<f32> {
     let t = w.trees[i];
+    // the tree on the floating island rides along with it
+    let p = p_in - vec3(0.0, select(0.0, g.castle_c.w, f32(i) == g.arch_c.w), 0.0);
     let pa = p - t.a.xyz;
     let ba = t.b.xyz - t.a.xyz;
     let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);

@@ -63,9 +63,9 @@ pub struct QualityParams {
 
 pub fn quality_params(q: usize) -> QualityParams {
     match q {
-        0 => QualityParams { steps: 56.0, max_dist: 230.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
-        1 => QualityParams { steps: 88.0, max_dist: 300.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
-        _ => QualityParams { steps: 128.0, max_dist: 380.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
+        0 => QualityParams { steps: 72.0, max_dist: 230.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
+        1 => QualityParams { steps: 96.0, max_dist: 300.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
+        _ => QualityParams { steps: 136.0, max_dist: 380.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
     }
 }
 
@@ -719,6 +719,9 @@ impl Renderer {
             View::Material => 3.0,
             View::Coverage => 4.0,
         };
+        let m = if settings.motion { 1.0 } else { 0.0 };
+        let island_bob = m * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
+        let arch_bob = m * 0.35 * (time * 0.52 + 1.0).sin();
         let g = Globals {
             view_proj: vp.to_cols_array_2d(),
             cam_pos: [cam.pos.x, cam.pos.y, cam.pos.z, time],
@@ -729,10 +732,12 @@ impl Renderer {
             sun: [sun.x, sun.y, sun.z, 1.0],
             q: [qp.steps, qp.max_dist, if settings.motion { 1.0 } else { 0.0 }, view_mode],
             s: [settings.layers as f32, qp.coarse_fade, qp.fine_fade, if qp.reflections { 1.0 } else { 0.0 }],
-            arch_c: self.world_consts[0],
-            mono_c: self.world_consts[1],
-            castle_c: self.world_consts[2],
-            island: self.world_consts[3],
+            // .w slots carry the slow surreal motions: island bob (castle_c.w),
+            // floating arch piece bob (mono_c.w), index of the island tree (arch_c.w)
+            arch_c: [self.world_consts[0][0], self.world_consts[0][1], self.world_consts[0][2], self.world_consts[3][3] - 1.0],
+            mono_c: [self.world_consts[1][0], self.world_consts[1][1], self.world_consts[1][2], arch_bob],
+            castle_c: [self.world_consts[2][0], self.world_consts[2][1], self.world_consts[2][2], island_bob],
+            island: [self.world_consts[3][0], self.world_consts[3][1] + island_bob, self.world_consts[3][2], self.world_consts[3][3]],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&g));
         let post = PostU {

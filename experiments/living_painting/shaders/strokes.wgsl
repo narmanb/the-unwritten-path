@@ -92,6 +92,9 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
     var n = s.c.xyz;
     var life = 1.0;
     var size = s.a.w;
+    var flutter = 0.0;
+    var gust_k = 0.0;
+    let is_grass = mat == MAT_GRASS;
 
     // slow pigment cadence: every stroke re-touches itself every ~0.7 s,
     // staggered so only a few change on any 10 Hz tick
@@ -103,9 +106,13 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
 
     if (layer > 1.5) {
         // sky: a direction; strokes ride the currents in world space
-        let ph = fract(seed * 13.7 + time * 0.018 * motion);
+        let ph = fract(seed * 13.7 + time * 0.03 * motion);
         life = sin(ph * PI);
-        let drift = normalize(p + dir * (ph - 0.5) * size * 1.6);
+        let spin = time * 0.006 * motion;
+        let cs = cos(spin);
+        let sn = sin(spin);
+        let q0 = p + dir * (ph - 0.5) * size * 1.8;
+        let drift = normalize(vec3(cs * q0.x - sn * q0.z, q0.y, sn * q0.x + cs * q0.z));
         p = g.cam_pos.xyz + drift * 900.0;
         size = size * 900.0;
     } else if (mat == MAT_WATER) {
@@ -118,8 +125,30 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
         let phase = dot(p.xz, vec2(0.11, 0.07));
         let gust = 0.5 + 0.5 * sin(time * 0.7 - phase * 1.3);
         let wd = normalize(vec3(0.8, 0.0, 0.6));
-        p += wd * wind * sway * (0.12 + 0.18 * gust) * (sin(time * 1.4 - phase) * 0.6 + 0.4);
-        p.y += wind * sway * 0.04 * sin(time * 2.3 + seed * 6.0);
+        p += wd * wind * sway * (0.18 + 0.3 * gust) * (sin(time * 1.4 - phase) * 0.6 + 0.4);
+        p.y += wind * sway * 0.06 * sin(time * 2.3 + seed * 6.0);
+        flutter = wind * select(0.0, 0.16, mat == MAT_FOLIAGE) * sway * sin(time * 3.3 + seed * 40.0) * (0.4 + gust);
+    } else if (is_grass) {
+        // gusts rolling across the meadow: irregular world-space waves
+        let wd2 = vec2(0.8, 0.6);
+        let gw = noise3(vec3(p.x * 0.06 - wd2.x * time * 0.55, p.z * 0.06 - wd2.y * time * 0.55, time * 0.08));
+        gust_k = smoothstep(-0.15, 0.75, gw) * motion;
+        if (dir.y > 0.7) {
+            // upright blades bend downwind
+            dir = normalize(dir + vec3(wd2.x, 0.0, wd2.y) * (0.15 + 0.8 * gust_k) * motion);
+            p += vec3(wd2.x, 0.0, wd2.y) * 0.05 * gust_k;
+        } else {
+            flutter = 0.07 * gust_k * sin(time * 2.0 + seed * 30.0);
+        }
+    }
+    if (obj == 3.0 || obj == 4.0 + g.arch_c.w) {
+        p.y += g.castle_c.w;
+    }
+    if (obj == 0.0) {
+        let qa = p - g.arch_c.xyz;
+        if (qa.y > 2.5 && abs(atan2(qa.x, qa.y - 2.9)) < 0.34) {
+            p.y += g.mono_c.w;
+        }
     }
 
     let to_cam = g.cam_pos.xyz - p;
@@ -141,7 +170,7 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
         sdir = vec2(0.0, 1.0);
     }
     sdir = normalize(sdir);
-    sdir = rot2(sdir, (r1 - 0.5) * 0.12 * jitter_amt);
+    sdir = rot2(sdir, (r1 - 0.5) * 0.12 * jitter_amt + flutter);
 
     let focal = res.y * 0.5 / g.cam_right.w;
     var len_px = size * focal / view_depth;
@@ -200,7 +229,7 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
 
     // colour: the artist palette sampled at the anchor, with broken colour
     var c: vec3<f32>;
-    let tone_j = (r2 - 0.5) * 0.06 * jitter_amt;
+    let tone_j = (r2 - 0.5) * 0.06 * jitter_amt + 0.07 * gust_k;
     let rv = hash_f(pcg(sbits + 7u));
     let ra = hash_f(pcg(sbits + 13u));
     if (layer > 1.5) {

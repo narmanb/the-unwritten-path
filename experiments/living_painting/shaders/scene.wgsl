@@ -38,7 +38,10 @@ fn obj_bound(id: u32) -> vec4<f32> {
         case 1u: { return vec4(g.mono_c.xyz + vec3(2.5, 11.0, 0.0), 14.0); }
         case 2u: { return vec4(g.castle_c.xyz + vec3(2.0, 13.0, -1.0), 27.0); }
         case 3u: { return vec4(g.island.xyz + vec3(0.0, -3.5, 0.0), 10.5); }
-        default: { return w.trees[id - N_FIXED].c; }
+        default: {
+            let c = w.trees[id - N_FIXED].c;
+            return vec4(c.xyz, c.w + 0.8);
+        }
     }
 }
 
@@ -107,10 +110,18 @@ fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
             return 0.5 * (a + b);
         }
         last_t = t;
-        t += max(0.45 * d, 0.004 + 0.008 * t);
+        // step grows with distance: far ground needs less precision, and a
+        // missed overshoot is caught by the bisection above
+        t += max(0.5 * d, 0.01 + 0.022 * t);
         if (t > t1) {
-            break;
+            return -1.0;
         }
+    }
+    // out of steps while still inside the terrain slab and close to the
+    // surface: treat it as a hit rather than letting the sky show through
+    let pe = ro + rd * t;
+    if (pe.y - terrain_h(pe.xz) < 0.06 * t + 1.0) {
+        return t;
     }
     return -1.0;
 }

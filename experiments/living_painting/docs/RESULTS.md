@@ -73,3 +73,25 @@ Coarse + fine → Coarse only → Fine only. Timing overlay shows FPS, mean and
 p95 frame interval (CPU), GPU pass times (timestamps), internal resolution,
 backend, strokes submitted. Viewpoint steps through the eight fixed views used
 for the screenshots.
+
+## Update 2 — floating hill fix and "alive" motion
+
+**Floating hill (owner report).** Cause, confirmed with the material-ID view: the
+terrain ray-march ran out of steps on grazing rays beyond roughly 60–80 m, so
+the ground between the meadow and the rim hills fell through to sky and the
+hills appeared to float. Fix: distance-proportional march steps, a fallback hit
+when the march ends just above the surface, and more steps per preset
+(Low 72, Medium 96, High 136). Verified in local captures at Low and Medium:
+the ground is continuous up to the hills.
+
+**Motion added (all gated by the Motion toggle; Motion off is still static):**
+- Wind gusts roll across the meadow: irregular world-space noise bends upright
+  grass blades downwind and slightly brightens them.
+- Stronger tree sway plus per-leaf flutter.
+- The floating island bobs slowly (about ±0.7 m); its tree rides along.
+- The floating arch piece bobs (±0.35 m).
+- Sky currents drift faster and the whole sky turns very slowly.
+
+**Walk flicker check (540p, same 150-frame walk):** mean temporal second
+difference 0.0120 (before 0.0123); pixels toggling > 0.08: 1.23% (before 1.35%).
+No regression measured. Not yet verified on a phone.

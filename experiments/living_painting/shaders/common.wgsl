@@ -15,6 +15,7 @@ struct Globals {
     mono_c: vec4<f32>,
     castle_c: vec4<f32>,
     island: vec4<f32>,     // xyz, w = number of trees
+    anim: vec4<f32>,       // wind clock, sky clock, brush jitter level, near-detail radius (m)
 };
 
 struct TreeData {

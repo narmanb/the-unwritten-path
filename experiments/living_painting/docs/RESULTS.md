@@ -95,3 +95,27 @@ the ground is continuous up to the hills.
 **Walk flicker check (540p, same 150-frame walk):** mean temporal second
 difference 0.0120 (before 0.0123); pixels toggling > 0.08: 1.23% (before 1.35%).
 No regression measured. Not yet verified on a phone.
+
+## Update 3 — crisp near ground and on-screen animation controls
+
+**Soft strokes near the camera.** The prebuilt meadow and path strokes are
+0.4–1.6 m long. Right under the camera they grew into huge, soft smears, with
+the smooth underpainting showing between them. A new *near detail* pass draws
+0.12–0.24 m marks on a world-snapped grid around the camera (128×128 cells,
+two marks per cell, generated in the vertex shader, no extra memory). Each
+mark is hashed from its world cell, so it stays put as you walk; it fades out
+at 4.5 m (Low), 6.5 m (Medium) or 7.2 m (High). It can be toggled with
+*Settings → Near detail* for A/B testing.
+
+**Animation controls**, under the Settings button; tap to cycle
+off → 0.5x → 1x → 2x → 3x → 4x:
+- *Wind*: tree sway, leaf flutter and meadow gusts (strength and speed).
+- *Sky*: speed of the sky currents.
+- *Float*: how far the floating island and the arch piece bob.
+- *Brush*: how much each stroke's angle and tone shimmers on the 10 Hz tick.
+
+**Walk flicker check (540p, same 150-frame walk):** mean temporal second
+difference 0.0138 (before 0.0120); bottom 40% of the screen 0.0199 (before
+0.0155); pixels toggling > 0.08: 1.41% (before 1.23%). Most of the rise is
+expected from the much finer detail in the foreground, but some of it may be
+visible shimmer — to be judged on the phone. Not yet verified on a phone.

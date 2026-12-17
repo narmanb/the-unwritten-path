@@ -47,6 +47,13 @@ mod headless {
         }
         settings.finishing = opt(args, "--finish").map(|v| v != "0").unwrap_or(true);
         settings.motion = opt(args, "--motion").map(|v| v != "0").unwrap_or(true);
+        settings.near_detail = opt(args, "--near").map(|v| v != "0").unwrap_or(true);
+        if let Some(v) = opt(args, "--anim") {
+            // e.g. --anim 3,2,3,2 (indices into ANIM_LEVELS for wind, sky, float, brush)
+            for (k, x) in v.split(',').enumerate().take(4) {
+                settings.anim[k] = x.parse().unwrap();
+            }
+        }
         if opt(args, "--view").as_deref() == Some("under") {
             settings.view = View::Underpainting;
         }
@@ -92,6 +99,8 @@ mod headless {
             let tick = if s.motion { (t * 10.0).floor() } else { 0.0 };
             let start = std::time::Instant::now();
             game.settings.view = s.view;
+            game.settings.anim = s.anim;
+            game.settings.near_detail = s.near_detail;
             let ui = if with_ui { game.build_ui() } else { Vec::new() };
             let stats = r.render(&device, &queue, &view, w, h, &game.cam, t, tick, s, &ui);
             game.last_stats = stats;

@@ -43,13 +43,23 @@ pub struct Settings {
     pub motion: bool,
     pub finishing: bool,
     pub overlay: bool,
+    /// animation strength indices into ANIM_LEVELS: wind, sky, float, brush
+    pub anim: [usize; 4],
+    /// GPU-generated small marks on the ground near the camera
+    pub near_detail: bool,
 }
+
+pub const ANIM_LEVELS: [f32; 6] = [0.0, 0.5, 1.0, 2.0, 3.0, 4.0];
+pub const ANIM_NAMES: [&str; 4] = ["Wind", "Sky", "Float", "Brush"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false }
+        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, anim: [2, 2, 2, 2], near_detail: true }
     }
 }
+
+/// 128 x 128 world cells around the camera, two marks per cell (see vs_near)
+const NEAR_INSTANCES: u32 = 128 * 128 * 2;
 
 pub struct QualityParams {
     pub steps: f32,
@@ -102,6 +112,7 @@ struct Globals {
     mono_c: [f32; 4],
     castle_c: [f32; 4],
     island: [f32; 4],
+    anim: [f32; 4],
 }
 
 #[repr(C)]
@@ -240,6 +251,10 @@ pub struct Renderer {
     scene_pipe: wgpu::RenderPipeline,
     stroke_pipe: wgpu::RenderPipeline,
     coverage_pipe: wgpu::RenderPipeline,
+    near_pipe: wgpu::RenderPipeline,
+    near_coverage_pipe: wgpu::RenderPipeline,
+    anim_clock: [f32; 2],
+    last_time: Option<f32>,
     post_pipe: wgpu::RenderPipeline,
     ui_pipe: wgpu::RenderPipeline,
     stroke_bgl: wgpu::BindGroupLayout,
@@ -534,11 +549,17 @@ impl Renderer {
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let inst_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Stroke>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs };
         let strip = wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() };
-        let mk_stroke = |fs: &str, blend: wgpu::BlendState| {
+        let mk_stroke = |fs: &str, blend: wgpu::BlendState, near: bool| {
+            let inst = [Some(inst_layout.clone())];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&stroke_layout),
-                vertex: wgpu::VertexState { module: &stroke_mod, entry_point: Some("vs_stroke"), compilation_options: Default::default(), buffers: &[Some(inst_layout.clone())] },
+                vertex: wgpu::VertexState {
+                    module: &stroke_mod,
+                    entry_point: Some(if near { "vs_near" } else { "vs_stroke" }),
+                    compilation_options: Default::default(),
+                    buffers: if near { &[] } else { &inst },
+                },
                 primitive: strip,
                 depth_stencil: None,
                 multisample: Default::default(),
@@ -552,12 +573,14 @@ impl Renderer {
                 cache: None,
             })
         };
-        let stroke_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING);
+        let stroke_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, false);
+        let near_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, true);
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::OVER,
         };
-        let coverage_pipe = mk_stroke("fs_coverage", additive);
+        let coverage_pipe = mk_stroke("fs_coverage", additive, false);
+        let near_coverage_pipe = mk_stroke("fs_coverage", additive, true);
 
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&post_bgl)], immediate_size: 0 });
         let post_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -608,6 +631,10 @@ impl Renderer {
             scene_pipe,
             stroke_pipe,
             coverage_pipe,
+            near_pipe,
+            near_coverage_pipe,
+            anim_clock: [0.0; 2],
+            last_time: None,
             post_pipe,
             ui_pipe,
             stroke_bgl,
@@ -720,8 +747,22 @@ impl Renderer {
             View::Coverage => 4.0,
         };
         let m = if settings.motion { 1.0 } else { 0.0 };
-        let island_bob = m * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
-        let arch_bob = m * 0.35 * (time * 0.52 + 1.0).sin();
+        let lv = settings.anim.map(|i| ANIM_LEVELS[i.min(ANIM_LEVELS.len() - 1)]);
+        // wind and sky run on their own clocks so changing their speed never jumps
+        let dt = match self.last_time {
+            Some(t0) if time >= t0 => (time - t0).min(0.25),
+            _ => 0.0,
+        };
+        if self.last_time.is_none() {
+            self.anim_clock = [time, time];
+        }
+        self.last_time = Some(time);
+        self.anim_clock[0] += dt * (0.4 + 0.6 * lv[0]) * m;
+        self.anim_clock[1] += dt * lv[1] * m;
+        let fl = lv[2] * m;
+        let island_bob = fl * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
+        let arch_bob = fl * 0.35 * (time * 0.52 + 1.0).sin();
+        let near_r = if settings.near_detail { [4.5, 6.5, 7.2][settings.quality.min(2)] } else { 0.0 };
         let g = Globals {
             view_proj: vp.to_cols_array_2d(),
             cam_pos: [cam.pos.x, cam.pos.y, cam.pos.z, time],
@@ -729,7 +770,7 @@ impl Renderer {
             cam_right: [right.x, right.y, right.z, (cam.fov_y * 0.5).tan()],
             cam_up: [up.x, up.y, up.z, aspect],
             res: [iw as f32, ih as f32, 1.0 / iw as f32, 1.0 / ih as f32],
-            sun: [sun.x, sun.y, sun.z, 1.0],
+            sun: [sun.x, sun.y, sun.z, lv[0]],
             q: [qp.steps, qp.max_dist, if settings.motion { 1.0 } else { 0.0 }, view_mode],
             s: [settings.layers as f32, qp.coarse_fade, qp.fine_fade, if qp.reflections { 1.0 } else { 0.0 }],
             // .w slots carry the slow surreal motions: island bob (castle_c.w),
@@ -738,6 +779,7 @@ impl Renderer {
             mono_c: [self.world_consts[1][0], self.world_consts[1][1], self.world_consts[1][2], arch_bob],
             castle_c: [self.world_consts[2][0], self.world_consts[2][1], self.world_consts[2][2], island_bob],
             island: [self.world_consts[3][0], self.world_consts[3][1] + island_bob, self.world_consts[3][2], self.world_consts[3][3]],
+            anim: [self.anim_clock[0], self.anim_clock[1], lv[3], near_r],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&g));
         let post = PostU {
@@ -858,6 +900,14 @@ impl Renderer {
                         stats.strokes_submitted += n;
                         stats.draw_calls += 1;
                     }
+                }
+                if near_r > 0.0 && settings.layers & 2 != 0 {
+                    // near detail: drawn last (it is always the nearest ground)
+                    pass.set_pipeline(if coverage { &self.near_coverage_pipe } else { &self.near_pipe });
+                    let n = NEAR_INSTANCES;
+                    pass.draw(0..4, 0..n);
+                    stats.strokes_submitted += n;
+                    stats.draw_calls += 1;
                 }
             }
         }

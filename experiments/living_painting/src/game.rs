@@ -1,6 +1,6 @@
 //! Platform-independent game state: walker, input, settings panel, overlay.
 
-use crate::render::{Camera, FrameStats, Settings, View, QUALITY_NAMES, RES_PRESETS};
+use crate::render::{Camera, FrameStats, Settings, View, ANIM_LEVELS, ANIM_NAMES, QUALITY_NAMES, RES_PRESETS};
 use crate::ui::UiBuilder;
 use crate::world::{World, EYE_HEIGHT};
 use glam::{Vec2, Vec3};
@@ -62,6 +62,8 @@ pub enum Action {
     ToggleImmersive,
     CycleFrameCap,
     CloseMenu,
+    CycleAnim(usize),
+    ToggleNear,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -243,6 +245,17 @@ impl Game {
                 self.immersive = !self.immersive;
                 format!("Immersive {}", on_off(self.immersive))
             }
+            Action::CycleAnim(k) => {
+                s.anim[k] = (s.anim[k] + 1) % ANIM_LEVELS.len();
+                if !s.motion && s.anim[k] > 0 {
+                    s.motion = true;
+                }
+                format!("{} {}", ANIM_NAMES[k], anim_label(s.anim[k]))
+            }
+            Action::ToggleNear => {
+                s.near_detail = !s.near_detail;
+                format!("Near detail {}", on_off(s.near_detail))
+            }
             Action::CycleFrameCap => {
                 self.frame_cap = (self.frame_cap + 1) % FRAME_CAPS.len();
                 format!("Frame cap {}", FRAME_CAPS[self.frame_cap].1)
@@ -417,6 +430,17 @@ impl Game {
         let label = if self.settings.view == View::Underpainting { "Show strokes" } else { "Underpaint" };
         self.add_button(&mut ui, [x0 - pad - bw, y0, bw, bh], label, Action::QuickCompare, panel, text_c, scale);
 
+        // animation strength buttons, stacked under Settings (hidden while the menu is open)
+        if !self.menu_open {
+            let ah = bh * 0.8;
+            let ag = pad * 0.45;
+            for k in 0..4 {
+                let label = format!("{} {}", ANIM_NAMES[k], anim_label(self.settings.anim[k]));
+                let y = y0 + bh + pad + k as f32 * (ah + ag);
+                self.add_button(&mut ui, [x0, y, bw, ah], &label, Action::CycleAnim(k), panel, text_c, scale);
+            }
+        }
+
         if self.settings.overlay {
             let (fps, avg, p95) = self.frame_summary();
             let s = &self.last_stats;
@@ -452,6 +476,7 @@ impl Game {
                 (format!("Strokes: {}", layer_name(self.settings.layers)), Action::CycleLayers),
                 (format!("Pigment motion: {}", on_off(self.settings.motion)), Action::ToggleMotion),
                 (format!("Finishing: {}", on_off(self.settings.finishing)), Action::ToggleFinish),
+                (format!("Near detail: {}", on_off(self.settings.near_detail)), Action::ToggleNear),
                 (format!("Resolution: {}p", RES_PRESETS[self.settings.res_index]), Action::CycleRes(1)),
                 (format!("Quality: {}", QUALITY_NAMES[self.settings.quality]), Action::CycleQuality),
                 (format!("Timing overlay: {}", on_off(self.settings.overlay)), Action::ToggleOverlay),
@@ -529,6 +554,17 @@ pub enum TouchPhase {
     Start,
     Move,
     End,
+}
+
+pub fn anim_label(i: usize) -> String {
+    let v = ANIM_LEVELS[i.min(ANIM_LEVELS.len() - 1)];
+    if v == 0.0 {
+        "off".to_string()
+    } else if v.fract() == 0.0 {
+        format!("{}x", v as u32)
+    } else {
+        format!("{v}x")
+    }
 }
 
 pub fn on_off(b: bool) -> &'static str {

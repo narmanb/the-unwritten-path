@@ -60,10 +60,11 @@ fn offscreen() -> SOut {
     return o;
 }
 
-@vertex
-fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
+fn stroke_body(vi: u32, s: SIn) -> SOut {
     let corner = vec2(f32(vi & 1u), f32(vi >> 1u) * 2.0 - 1.0);
     let time = g.cam_pos.w;
+    let wt = g.anim.x;   // wind clock (speed follows the Wind setting)
+    let skt = g.anim.y;  // sky clock (speed follows the Sky setting)
     let motion = g.q.z;
     let tick = g.cam_fwd.w;
     let packed = s.d.x;
@@ -102,13 +103,13 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
     let k = floor((tick + seed * period) / period);
     let r1 = hash_f(pcg(sbits ^ pcg(u32(k) + 17u)));
     let r2 = hash_f(pcg(sbits ^ pcg(u32(k) + 91u)));
-    let jitter_amt = select(0.0, 1.0, motion > 0.5);
+    let jitter_amt = select(0.0, g.anim.z, motion > 0.5);
 
     if (layer > 1.5) {
         // sky: a direction; strokes ride the currents in world space
-        let ph = fract(seed * 13.7 + time * 0.03 * motion);
+        let ph = fract(seed * 13.7 + skt * 0.03 * motion);
         life = sin(ph * PI);
-        let spin = time * 0.006 * motion;
+        let spin = skt * 0.006 * motion;
         let cs = cos(spin);
         let sn = sin(spin);
         let q0 = p + dir * (ph - 0.5) * size * 1.8;
@@ -123,22 +124,22 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
         let wind = g.sun.w * motion;
         let sway = s.d.w * s.d.w;
         let phase = dot(p.xz, vec2(0.11, 0.07));
-        let gust = 0.5 + 0.5 * sin(time * 0.7 - phase * 1.3);
+        let gust = 0.5 + 0.5 * sin(wt * 0.7 - phase * 1.3);
         let wd = normalize(vec3(0.8, 0.0, 0.6));
-        p += wd * wind * sway * (0.18 + 0.3 * gust) * (sin(time * 1.4 - phase) * 0.6 + 0.4);
-        p.y += wind * sway * 0.06 * sin(time * 2.3 + seed * 6.0);
-        flutter = wind * select(0.0, 0.16, mat == MAT_FOLIAGE) * sway * sin(time * 3.3 + seed * 40.0) * (0.4 + gust);
+        p += wd * wind * sway * (0.18 + 0.3 * gust) * (sin(wt * 1.4 - phase) * 0.6 + 0.4);
+        p.y += wind * sway * 0.06 * sin(wt * 2.3 + seed * 6.0);
+        flutter = wind * select(0.0, 0.16, mat == MAT_FOLIAGE) * sway * sin(wt * 3.3 + seed * 40.0) * (0.4 + gust);
     } else if (is_grass) {
         // gusts rolling across the meadow: irregular world-space waves
         let wd2 = vec2(0.8, 0.6);
-        let gw = noise3(vec3(p.x * 0.06 - wd2.x * time * 0.55, p.z * 0.06 - wd2.y * time * 0.55, time * 0.08));
-        gust_k = smoothstep(-0.15, 0.75, gw) * motion;
+        let gw = noise3(vec3(p.x * 0.06 - wd2.x * wt * 0.55, p.z * 0.06 - wd2.y * wt * 0.55, wt * 0.08));
+        gust_k = smoothstep(-0.15, 0.75, gw) * motion * min(g.sun.w, 3.0);
         if (dir.y > 0.7) {
             // upright blades bend downwind
-            dir = normalize(dir + vec3(wd2.x, 0.0, wd2.y) * (0.15 + 0.8 * gust_k) * motion);
+            dir = normalize(dir + vec3(wd2.x, 0.0, wd2.y) * (0.15 * g.sun.w + 0.8 * gust_k) * motion);
             p += vec3(wd2.x, 0.0, wd2.y) * 0.05 * gust_k;
         } else {
-            flutter = 0.07 * gust_k * sin(time * 2.0 + seed * 30.0);
+            flutter = 0.07 * gust_k * sin(wt * 2.0 + seed * 30.0);
         }
     }
     if (obj == 3.0 || obj == 4.0 + g.arch_c.w) {
@@ -229,7 +230,7 @@ fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
 
     // colour: the artist palette sampled at the anchor, with broken colour
     var c: vec3<f32>;
-    let tone_j = (r2 - 0.5) * 0.06 * jitter_amt + 0.07 * gust_k;
+    let tone_j = (r2 - 0.5) * 0.06 * jitter_amt + 0.07 * min(gust_k, 1.5);
     let rv = hash_f(pcg(sbits + 7u));
     let ra = hash_f(pcg(sbits + 13u));
     if (layer > 1.5) {
@@ -313,6 +314,103 @@ fn fs_stroke(i: SOut) -> @location(0) vec4<f32> {
     let c = i.color * (0.88 + 0.24 * m.g);
     return vec4(c, a);
 }
+
+@vertex
+fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
+    return stroke_body(vi, s);
+}
+
+// ---------------------------------------------------------------- near detail
+// Small marks generated on the GPU on a world-snapped grid around the camera.
+// The prebuilt meadow strokes are 0.4-1.6 m long, which right under the camera
+// become huge, soft smears; these 0.12-0.24 m marks keep the near ground crisp.
+// Each mark is hashed from its world cell, so it stays put as the camera moves.
+const NEAR_N: u32 = 128u;
+const NEAR_H: f32 = 0.12;
+
+fn tangent_in_plane(n: vec3<f32>, angle: f32) -> vec3<f32> {
+    let t = vec3(cos(angle), 0.0, sin(angle));
+    let q = t - n * dot(t, n);
+    if (dot(q, q) < 1e-6) {
+        return vec3(1.0, 0.0, 0.0);
+    }
+    return normalize(q);
+}
+
+@vertex
+fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SOut {
+    let rad = g.anim.w;
+    let cell = ii / 2u;
+    let sub = ii & 1u;
+    let base = vec2<i32>(floor(g.cam_pos.xz / NEAR_H)) - vec2(i32(NEAR_N / 2u));
+    let ci = base + vec2(i32(cell % NEAR_N), i32(cell / NEAR_N));
+    let h0 = hash3i(ci.x, ci.y, 7919 + i32(sub));
+    let r0 = hash_f(h0);
+    let r1 = hash_f(pcg(h0 + 1u));
+    let r2 = hash_f(pcg(h0 + 2u));
+    let r3 = hash_f(pcg(h0 + 3u));
+    let r4 = hash_f(pcg(h0 + 4u));
+    let r5 = hash_f(pcg(h0 + 5u));
+    let xz = (vec2<f32>(ci) + vec2(r0, r1)) * NEAR_H;
+    let dc = distance(xz, g.cam_pos.xz);
+    // skip cells outside the radius or well behind the camera
+    if (dc > rad || dot(xz - g.cam_pos.xz, g.cam_fwd.xz) < -0.6) {
+        return offscreen();
+    }
+    let tx = terrain_sample(xz);
+    let hgt = tx.r;
+    if (hgt < WATER_Y + 0.03) {
+        return offscreen();
+    }
+    let nrm = terrain_normal(xz);
+    let on_path = tx.g + 0.22 * (r2 - 0.5) > 0.5;
+    let seed = fract(r5 * 0.999 + 0.0005);
+    var p = vec3(xz.x, hgt + 0.02, xz.y);
+    var len = mix(0.13, 0.24, r3);
+    var dir: vec3<f32>;
+    var ratio: f32;
+    var mat = MAT_GRASS;
+    var mask: f32;
+    if (!on_path && tx.g < 0.3 && r4 < 0.4) {
+        // short upright blade with a slight lean
+        len = mix(0.12, 0.2, r3);
+        let lean = tangent_in_plane(nrm, r2 * 6.28);
+        dir = normalize(vec3(0.0, 1.0, 0.0) + lean * mix(0.15, 0.5, r1));
+        ratio = mix(0.2, 0.28, r0);
+        mask = select(MASK_DRY_F, MASK_TAPER_F, r5 < 0.6);
+        p += vec3(0.0, len * 0.35, 0.0);
+    } else {
+        var angle: f32;
+        if (tx.g > 0.25) {
+            angle = tx.a + (r4 - 0.5) * 0.36;
+        } else {
+            let contour = atan2(nrm.x, -nrm.z);
+            let wander = noise3(vec3(xz.x * 0.035, 1.0, xz.y * 0.035)) * PI;
+            let slope = smoothstep(0.02, 0.25, 1.0 - nrm.y);
+            angle = mix(wander, contour, slope) + (r4 - 0.5) * 0.7;
+        }
+        dir = tangent_in_plane(nrm, angle);
+        if (on_path) {
+            mat = MAT_PATH;
+            ratio = mix(0.36, 0.46, r0);
+            mask = select(MASK_DRY_F, 0.0, r5 < 0.55);
+        } else {
+            ratio = mix(0.28, 0.38, r0);
+            mask = select(select(3.0, MASK_TAPER_F, r5 < 0.75), MASK_DRY_F, r5 < 0.4);
+        }
+    }
+    var s: SIn;
+    s.a = vec4(p, len);
+    s.b = vec4(dir, ratio);
+    s.c = vec4(nrm, seed);
+    s.d = vec4(mat, 1.0, mask, tx.b);
+    var o = stroke_body(vi, s);
+    o.alpha *= 1.0 - smoothstep(rad * 0.6, rad, dc);
+    return o;
+}
+
+const MASK_DRY_F: f32 = 1.0;
+const MASK_TAPER_F: f32 = 2.0;
 
 // Diagnostic: stroke coverage / overdraw heat
 @fragment

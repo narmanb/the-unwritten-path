@@ -1,0 +1,345 @@
+// Shared declarations: uniforms, noise, the scene SDFs (mirrors src/world.rs)
+// and the artist palette used by both the underpainting and the strokes.
+
+struct Globals {
+    view_proj: mat4x4<f32>,
+    cam_pos: vec4<f32>,    // xyz, w = time (s)
+    cam_fwd: vec4<f32>,    // xyz, w = pigment tick (10 Hz counter, frozen when motion is off)
+    cam_right: vec4<f32>,  // xyz, w = tan(fov_y / 2)
+    cam_up: vec4<f32>,     // xyz, w = aspect
+    res: vec4<f32>,        // internal width, height, 1/w, 1/h
+    sun: vec4<f32>,        // dir xyz, w = wind strength
+    q: vec4<f32>,          // terrain steps, max distance, motion 0/1, view mode
+    s: vec4<f32>,          // layer mask, coarse fade end, fine fade end, reflections 0/1
+    arch_c: vec4<f32>,
+    mono_c: vec4<f32>,
+    castle_c: vec4<f32>,
+    island: vec4<f32>,     // xyz, w = number of trees
+};
+
+struct TreeData {
+    a: vec4<f32>,  // base xyz, trunk radius
+    b: vec4<f32>,  // crown/trunk top xyz, kind
+    c: vec4<f32>,  // bound centre xyz, bound radius
+    d: vec4<f32>,  // first blob, blob count
+};
+
+struct WorldData {
+    trees: array<TreeData, 16>,
+    blobs: array<vec4<f32>, 128>,
+};
+
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(0) @binding(1) var<uniform> w: WorldData;
+@group(0) @binding(2) var height_tex: texture_2d<f32>;
+@group(0) @binding(3) var lin_samp: sampler;
+
+const WORLD_HALF: f32 = 100.0;
+const WATER_Y: f32 = 0.0;
+const PI: f32 = 3.14159265;
+
+const MAT_SKY: f32 = 0.0;
+const MAT_GRASS: f32 = 1.0;
+const MAT_PATH: f32 = 2.0;
+const MAT_WATER: f32 = 3.0;
+const MAT_FOLIAGE: f32 = 4.0;
+const MAT_BARK: f32 = 5.0;
+const MAT_ARCH: f32 = 6.0;
+const MAT_CASTLE: f32 = 7.0;
+const MAT_MONOLITH: f32 = 8.0;
+const MAT_ISLAND: f32 = 9.0;
+const MAT_PLAIN: f32 = 10.0;
+const MAT_ROOF: f32 = 11.0;
+
+// ------------------------------------------------------------------ noise
+
+fn pcg(v: u32) -> u32 {
+    let state = v * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+fn hash3i(x: i32, y: i32, z: i32) -> u32 {
+    return pcg(bitcast<u32>(x) ^ pcg(bitcast<u32>(y) ^ pcg(bitcast<u32>(z))));
+}
+
+fn hash_f(h: u32) -> f32 {
+    return f32(h >> 8u) / 16777216.0;
+}
+
+fn hash11(x: f32) -> f32 {
+    return hash_f(pcg(bitcast<u32>(x)));
+}
+
+fn noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let ix = i32(i.x);
+    let iy = i32(i.y);
+    let iz = i32(i.z);
+    let u = f * f * (3.0 - 2.0 * f);
+    let x00 = mix(hash_f(hash3i(ix, iy, iz)), hash_f(hash3i(ix + 1, iy, iz)), u.x);
+    let x10 = mix(hash_f(hash3i(ix, iy + 1, iz)), hash_f(hash3i(ix + 1, iy + 1, iz)), u.x);
+    let x01 = mix(hash_f(hash3i(ix, iy, iz + 1)), hash_f(hash3i(ix + 1, iy, iz + 1)), u.x);
+    let x11 = mix(hash_f(hash3i(ix, iy + 1, iz + 1)), hash_f(hash3i(ix + 1, iy + 1, iz + 1)), u.x);
+    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z) * 2.0 - 1.0;
+}
+
+fn smin(a: f32, b: f32, k: f32) -> f32 {
+    let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+// ------------------------------------------------------------------ terrain
+
+fn terrain_uv(xz: vec2<f32>) -> vec2<f32> {
+    // texel centres: texel i sits at -H + 2H * i / (N - 1)
+    let n = 512.0;
+    let f = (xz + WORLD_HALF) / (2.0 * WORLD_HALF) * (n - 1.0);
+    return (f + 0.5) / n;
+}
+
+fn terrain_sample(xz: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(height_tex, lin_samp, terrain_uv(xz), 0.0);
+}
+
+fn terrain_h(xz: vec2<f32>) -> f32 {
+    return terrain_sample(xz).r;
+}
+
+fn terrain_normal(xz: vec2<f32>) -> vec3<f32> {
+    let e = 0.4;
+    let dx = terrain_h(xz + vec2(e, 0.0)) - terrain_h(xz - vec2(e, 0.0));
+    let dz = terrain_h(xz + vec2(0.0, e)) - terrain_h(xz - vec2(0.0, e));
+    return normalize(vec3(-dx, 2.0 * e, -dz));
+}
+
+// ------------------------------------------------------------------ SDF objects
+
+fn sd_torus_xy(q: vec3<f32>, big: f32, small: f32) -> f32 {
+    return length(vec2(length(q.xy) - big, q.z)) - small;
+}
+
+fn sd_box(q: vec3<f32>, b: vec3<f32>) -> f32 {
+    let d = abs(q) - b;
+    return length(max(d, vec3(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+fn sd_cyl_y(q: vec3<f32>, r: f32, y0: f32, y1: f32) -> f32 {
+    let d = vec2(length(q.xz) - r, abs(q.y - (y0 + y1) * 0.5) - (y1 - y0) * 0.5);
+    return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0)));
+}
+
+fn sd_cone_y(q: vec3<f32>, r: f32, y0: f32, y1: f32) -> f32 {
+    let h = abs(y1 - y0);
+    let t = clamp((q.y - y0) / (y1 - y0), 0.0, 1.0);
+    let rad = r * (1.0 - t);
+    let side = (length(q.xz) - rad) * h / sqrt(h * h + r * r);
+    return max(max(side, min(y0, y1) - q.y), q.y - max(y0, y1));
+}
+
+fn arch_sdf(p: vec3<f32>) -> f32 {
+    let q = p - g.arch_c.xyz;
+    let ring = sd_torus_xy(q, 5.4, 0.85);
+    let ang = atan2(q.x, q.y);
+    let wedge = (abs(ang) - 0.36) * length(q.xy);
+    let cut = max(ring, -wedge);
+    let q2 = q - vec3(0.0, 2.9, 0.0);
+    let ring2 = sd_torus_xy(q2, 5.4, 0.85);
+    let ang2 = atan2(q2.x, q2.y);
+    let wedge2 = (abs(ang2) - 0.27) * length(q2.xy);
+    return min(cut, max(ring2, wedge2)) + 0.05 * noise3(p * 2.1);
+}
+
+fn monolith_sdf(p: vec3<f32>) -> f32 {
+    var q = p - g.mono_c.xyz;
+    q.x -= 0.022 * q.y * q.y;
+    let a = q.y * 0.11;
+    let s = sin(a);
+    let c = cos(a);
+    let r = vec3(c * q.x - s * q.z, q.y - 11.0, s * q.x + c * q.z);
+    return (sd_box(r, vec3(1.2, 11.0, 0.65)) - 0.15) * 0.6;
+}
+
+fn castle_sdf(p: vec3<f32>) -> vec2<f32> {
+    let q = p - g.castle_c.xyz;
+    let keep = sd_box(q - vec3(0.0, 3.6, 0.0), vec3(5.0, 3.6, 4.0));
+    let ta = q - vec3(-5.5, 0.0, -2.5);
+    let tower_a = sd_cyl_y(ta, 1.7, 0.0, 13.0);
+    let roof_a = sd_cone_y(ta, 2.3, 12.8, 17.5);
+    var tb = q - vec3(4.5, 0.0, 1.5);
+    tb.x -= 0.0065 * tb.y * tb.y;
+    let tower_b = sd_cyl_y(tb, 1.3, 0.0, 22.0) * 0.8;
+    let roof_b = sd_cone_y(tb, 1.8, 21.8, 26.5) * 0.8;
+    let tc = q - vec3(-1.0, 0.0, 4.2);
+    let tower_c = sd_cyl_y(tc, 1.1, 0.0, 10.5);
+    let roof_c = sd_cone_y(tc, 1.5, 10.3, 13.5);
+    let fr = q - vec3(10.0, 31.0, -6.0);
+    let rock = (length(vec3(fr.x, fr.y * 1.8, fr.z)) - 3.6) * 0.55 + 0.25 * noise3(p * 0.7);
+    let hang = sd_cyl_y(fr, 1.1, -9.0, 0.0);
+    let hang_roof = sd_cone_y(fr, 1.5, -8.8, -12.6);
+    let walls = min(min(min(keep, tower_a), min(tower_b, tower_c)), min(hang, rock));
+    let roofs = min(min(roof_a, roof_b), min(roof_c, hang_roof));
+    if (roofs < walls) {
+        return vec2(roofs, MAT_ROOF);
+    }
+    return vec2(walls, MAT_CASTLE);
+}
+
+fn island_sdf(p: vec3<f32>) -> f32 {
+    let q = p - g.island.xyz;
+    let top = (length(vec3(q.x / 7.0, q.y / 1.4, q.z / 7.0)) - 1.0) * 1.3;
+    let cone = sd_cone_y(q, 6.6, 0.0, -10.0);
+    return smin(top, cone, 1.2) + 0.45 * noise3(p * 0.45);
+}
+
+fn tree_sdf(i: u32, p: vec3<f32>) -> vec2<f32> {
+    let t = w.trees[i];
+    let pa = p - t.a.xyz;
+    let ba = t.b.xyz - t.a.xyz;
+    let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    let trunk = length(pa - ba * h) - t.a.w * (1.15 - 0.45 * h);
+    let first = u32(t.d.x);
+    let count = u32(t.d.y);
+    var crown = 1e9;
+    for (var k = 0u; k < count; k++) {
+        let b = w.blobs[first + k];
+        let d = length(p - b.xyz) - b.w;
+        crown = select(smin(crown, d, 0.6), d, k == 0u);
+    }
+    crown += 0.3 * noise3(p * 0.95) + 0.12 * noise3(p * 2.7);
+    if (crown < trunk) {
+        return vec2(crown, MAT_FOLIAGE);
+    }
+    return vec2(trunk, MAT_BARK);
+}
+
+// ------------------------------------------------------------------ palette & light
+
+fn ramp3(s: vec3<f32>, m: vec3<f32>, l: vec3<f32>, k: f32) -> vec3<f32> {
+    let kk = clamp(k, 0.0, 1.0);
+    if (kk < 0.5) {
+        return mix(s, m, kk * 2.0);
+    }
+    return mix(m, l, (kk - 0.5) * 2.0);
+}
+
+fn sky_color(rd: vec3<f32>) -> vec3<f32> {
+    let y = rd.y;
+    let zen = vec3(0.16, 0.27, 0.66);
+    let mid = vec3(0.40, 0.58, 0.88);
+    let hor = vec3(0.98, 0.84, 0.66);
+    var c = mix(hor, mid, smoothstep(0.0, 0.22, y));
+    c = mix(c, zen, smoothstep(0.2, 0.75, y));
+    let sd = max(dot(rd, g.sun.xyz), 0.0);
+    c += vec3(1.0, 0.72, 0.38) * (pow(sd, 8.0) * 0.35 + pow(sd, 90.0) * 0.6);
+    // below the horizon: lavender haze over the distant plain
+    c = mix(c, vec3(0.62, 0.58, 0.82), smoothstep(0.0, -0.08, y));
+    return c;
+}
+
+fn haze(c: vec3<f32>, dist: f32, rd: vec3<f32>) -> vec3<f32> {
+    let f = (1.0 - exp(-dist / 140.0)) * 0.66;
+    let hz = mix(vec3(0.70, 0.66, 0.86), vec3(0.98, 0.82, 0.66), pow(max(dot(rd, g.sun.xyz), 0.0), 4.0) * 0.6);
+    return mix(c, hz, f);
+}
+
+// soft analytic shadow from tree crowns (sphere occluders), 1 = lit
+fn tree_shadow(p: vec3<f32>) -> f32 {
+    var lit = 1.0;
+    let n = u32(g.island.w);
+    for (var i = 0u; i < n; i++) {
+        let t = w.trees[i];
+        let first = u32(t.d.x);
+        // one big sphere approximating the crown: first blob of the tree
+        let b = w.blobs[first];
+        let oc = b.xyz - p;
+        let tca = dot(oc, g.sun.xyz);
+        if (tca > 0.0) {
+            let d = sqrt(max(dot(oc, oc) - tca * tca, 0.0));
+            let r = b.w * select(1.25, 1.0, t.b.w > 0.5);
+            lit = min(lit, smoothstep(r * 0.55, r * 1.25, d));
+        }
+    }
+    return lit;
+}
+
+struct Palette {
+    s: vec3<f32>,
+    m: vec3<f32>,
+    l: vec3<f32>,
+};
+
+fn palette_for(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32) -> Palette {
+    var pal: Palette;
+    if (mat < 1.5) {
+        // grass / meadow, extra = meadow variation
+        let mv = smoothstep(-0.15, 0.35, extra);
+        pal.s = mix(vec3(0.12, 0.17, 0.38), vec3(0.26, 0.17, 0.42), mv);
+        pal.m = mix(vec3(0.27, 0.50, 0.30), vec3(0.58, 0.56, 0.26), mv);
+        pal.l = mix(vec3(0.80, 0.86, 0.42), vec3(0.98, 0.80, 0.42), mv);
+    } else if (mat < 2.5) {
+        pal.s = vec3(0.40, 0.27, 0.52);
+        pal.m = vec3(0.80, 0.56, 0.30);
+        pal.l = vec3(1.00, 0.87, 0.60);
+    } else if (mat < 3.5) {
+        pal.s = vec3(0.05, 0.11, 0.36);
+        pal.m = vec3(0.16, 0.38, 0.62);
+        pal.l = vec3(0.62, 0.80, 0.90);
+    } else if (mat < 4.5) {
+        pal.s = vec3(0.08, 0.16, 0.30);
+        pal.m = vec3(0.18, 0.42, 0.24);
+        pal.l = vec3(0.72, 0.82, 0.32);
+    } else if (mat < 5.5) {
+        pal.s = vec3(0.20, 0.12, 0.30);
+        pal.m = vec3(0.46, 0.28, 0.24);
+        pal.l = vec3(0.84, 0.58, 0.36);
+    } else if (mat < 6.5) {
+        pal.s = vec3(0.34, 0.28, 0.56);
+        pal.m = vec3(0.86, 0.60, 0.50);
+        pal.l = vec3(1.00, 0.92, 0.74);
+    } else if (mat < 7.5) {
+        pal.s = vec3(0.36, 0.30, 0.62);
+        pal.m = vec3(0.88, 0.64, 0.70);
+        pal.l = vec3(1.00, 0.93, 0.82);
+    } else if (mat < 8.5) {
+        pal.s = vec3(0.04, 0.08, 0.24);
+        pal.m = vec3(0.10, 0.28, 0.50);
+        pal.l = vec3(0.96, 0.76, 0.32);
+    } else if (mat < 9.5) {
+        let top = smoothstep(0.35, 0.75, n.y);
+        pal.s = mix(vec3(0.30, 0.14, 0.28), vec3(0.16, 0.22, 0.42), top);
+        pal.m = mix(vec3(0.72, 0.36, 0.24), vec3(0.30, 0.52, 0.28), top);
+        pal.l = mix(vec3(0.99, 0.70, 0.44), vec3(0.84, 0.86, 0.42), top);
+    } else if (mat < 10.5) {
+        pal.s = vec3(0.46, 0.42, 0.70);
+        pal.m = vec3(0.62, 0.58, 0.82);
+        pal.l = vec3(0.86, 0.76, 0.80);
+    } else {
+        pal.s = vec3(0.10, 0.14, 0.46);
+        pal.m = vec3(0.20, 0.34, 0.78);
+        pal.l = vec3(0.60, 0.74, 1.00);
+    }
+    return pal;
+}
+
+// light value in 0..1 used to pick along the palette ramp
+fn light_k(mat: f32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+    var k = 0.5 + 0.55 * dot(n, g.sun.xyz);
+    if (mat < 2.5 || (mat > 8.5 && mat < 9.5)) {
+        k *= mix(0.42, 1.0, tree_shadow(p));
+    }
+    if (mat > 3.5 && mat < 4.5) {
+        k = k * 0.85 + 0.1;
+    }
+    return k;
+}
+
+fn shade(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32, kofs: f32) -> vec3<f32> {
+    let pal = palette_for(mat, p, n, extra);
+    let k = light_k(mat, p, n) + kofs;
+    var c = ramp3(pal.s, pal.m, pal.l, k);
+    // cool sky fill from above on shadow sides
+    c += vec3(0.05, 0.07, 0.16) * max(n.y, 0.0) * (1.0 - clamp(k, 0.0, 1.0));
+    return c;
+}

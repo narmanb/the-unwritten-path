@@ -1,0 +1,45 @@
+[package]
+name = "living_painting"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Experimental living-painting renderer for The Unwritten Path"
+
+[lib]
+name = "living_painting"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "living_painting"
+path = "src/main.rs"
+
+[dependencies]
+wgpu = "=31.0.1"
+winit = { version = "=0.30.13", features = ["android-native-activity"] }
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+glam = { version = "=0.34.3", features = ["bytemuck"] }
+pollster = "=1.0.3"
+log = "=0.4.35"
+
+[dev-dependencies]
+naga = { version = "=31.0.1", features = ["wgsl-in"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+png = "=0.18.1"
+env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "=0.15.1"
+
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

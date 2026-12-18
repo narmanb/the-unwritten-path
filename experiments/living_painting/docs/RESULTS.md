@@ -293,3 +293,29 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
 - **Not yet checked on a phone:** start-up time (expected to be several
   seconds longer than 0.1.10) and frame rate. The world textures use about
   56 MB of GPU memory. Low quality uses smaller ground grids.
+
+## Update 10 — fixes from the owner's 0.1.11 phone test (0.1.13)
+
+- **Striped, terraced ground in the wider world (phone only).** Likely cause:
+  the phone's GPU blends the half-float height texture at half precision,
+  which rounds heights of 200–1,000 m into 0.1–0.5 m steps. The shaders now
+  read the four nearest height texels exactly and blend them in full
+  precision. Software rendering never showed the steps, so this fix is not
+  yet confirmed on a phone.
+- **Stuck in lakes.**
+  - The old lake push fought the steep-slope push, so you could get stuck.
+    Water is now a shore you stop at (no swimming yet).
+  - Walking along the shore slides along it.
+  - Starting in water, any step to shallower water is allowed, so you
+    can't get trapped.
+  - New test: walk at every lake, stop dry at the shore, walk back out.
+- **See-through trees and "stick" frailejones.**
+  - Plants get more marks up close: conifers 280 (was 200), aspens 260 (was
+    170), frailejones 90 (was 48).
+  - Conifer and aspen crowns have a layer of broad, mostly shaded "body"
+    dabs under the leafy marks, so you can't see through them. From far
+    away these dabs carry the tree's shape.
+  - Frailejones have a solid trunk: one broad mark plus a shaggy skirt of
+    drooping dead leaves, warmer grey-brown in colour, and bigger rosettes.
+- **FPS counter:** a new Settings option (FPS counter on/off) shows the frame
+  rate in the top-left corner. It went out first in 0.1.12.

@@ -138,6 +138,20 @@ fn world_suv(xz: vec2<f32>) -> vec2<f32> {
     return (f + 0.5) / WS_N;
 }
 
+// World height, blended here at full precision. Phone GPUs may filter a
+// half-float texture at half precision, which terraces 200-1000 m heights
+// into 0.1-0.5 m steps; four exact texel loads avoid that.
+fn world_height(xz: vec2<f32>) -> f32 {
+    let f = clamp((xz + EXT_HALF) / (2.0 * EXT_HALF) * (WM_N - 1.0), vec2(0.0), vec2(WM_N - 1.001));
+    let i = vec2<i32>(floor(f));
+    let t = f - floor(f);
+    let a = textureLoad(world_a, i, 0).rg;
+    let b = textureLoad(world_a, i + vec2(1, 0), 0).rg;
+    let c = textureLoad(world_a, i + vec2(0, 1), 0).rg;
+    let d = textureLoad(world_a, i + vec2(1, 1), 0).rg;
+    return mix(mix(a.x + a.y, b.x + b.y, t.x), mix(c.x + c.y, d.x + d.y, t.x), t.y);
+}
+
 // conifer, aspen, páramo, meadow (0 inside the home valley)
 fn biome(xz: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(world_b, lin_samp, world_uv(xz), 0.0);
@@ -151,9 +165,8 @@ fn terrain_sample(xz: vec2<f32>) -> vec4<f32> {
         t = textureSampleLevel(height_tex, lin_samp, terrain_uv(xz), 0.0);
     }
     if (hw < 1.0) {
-        let a = textureSampleLevel(world_a, lin_samp, world_uv(xz), 0.0);
         let b = textureSampleLevel(world_b, lin_samp, world_uv(xz), 0.0);
-        t = mix(vec4(a.r + a.g, 0.0, b.a * 2.0 - 1.0, 0.0), t, hw);
+        t = mix(vec4(world_height(xz), 0.0, b.a * 2.0 - 1.0, 0.0), t, hw);
     }
     return t;
 }
@@ -165,8 +178,7 @@ fn terrain_h(xz: vec2<f32>) -> f32 {
         h = textureSampleLevel(height_tex, lin_samp, terrain_uv(xz), 0.0).r;
     }
     if (hw < 1.0) {
-        let a = textureSampleLevel(world_a, lin_samp, world_uv(xz), 0.0);
-        h = mix(a.r + a.g, h, hw);
+        h = mix(world_height(xz), h, hw);
     }
     return h;
 }
@@ -698,8 +710,8 @@ fn flora_palette(extra: f32, bark: bool) -> Palette {
             pal.l = vec3(1.0, 0.98, 0.92);
         } else {
             // frailejón: shaggy skirt of old grey-brown leaves
-            pal.s = vec3(0.30, 0.24, 0.30);
-            pal.m = vec3(0.60, 0.52, 0.42);
+            pal.s = vec3(0.38, 0.32, 0.30);
+            pal.m = vec3(0.64, 0.56, 0.44);
             pal.l = vec3(0.86, 0.78, 0.62);
         }
         return pal;

@@ -774,7 +774,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
     let kind = f.b.x;
     let to_c = g.cam_pos.xyz - base;
     let dist = length(to_c);
-    let sref = select(select(200.0, 170.0, kind > 0.5), 48.0, kind > 1.5) * g.ring.z;
+    let sref = select(select(280.0, 260.0, kind > 0.5), 90.0, kind > 1.5) * g.ring.z;
     let d0 = select(30.0, 14.0, kind > 1.5);
     let st = max(sref * pow(d0 / max(dist, d0), 1.4), select(8.0, 5.0, kind > 1.5));
     let fk = f32(k);
@@ -820,6 +820,22 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             mask = MASK_DRY_F;
             mat = MAT_BARK;
             extra = 10.0;
+        } else if (fk < ntr + max(3.0, st * 0.14)) {
+            // body: broad, dark dabs inside the spire so it reads solid
+            // (the leafy marks go over them; far away these carry the shape)
+            let t = 0.14 + 0.8 * r0;
+            let taper = 1.0 - (t - 0.14) / 0.86;
+            let th = cam_ang + (r2 - 0.5) * 2.2;
+            let outw = vec3(cos(th), 0.0, sin(th));
+            pl = vec3(0.0, t * H, 0.0) + outw * H * 0.2 * taper * 0.45;
+            nrm = normalize(outw + vec3(0.0, 0.3, 0.0));
+            dir = vec3(0.0, 1.0, 0.0);
+            len = H * 0.2 * (0.25 + taper) * (0.85 + 0.3 * r4) * min(grow, 2.2);
+            ratio = mix(0.6, 0.8, r5);
+            mask = 4.0;
+            extra = 10.0;
+            dark = select(0.0, 1.0, r3 < 0.45);
+            pl += sway * t * t;
         } else {
             let t = 0.14 + 0.86 * (1.0 - sqrt(r0));
             let taper = pow(1.0 - (t - 0.14) / 0.86, 0.95);
@@ -831,7 +847,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             pl = vec3(0.0, t * H, 0.0) + outw * R;
             nrm = normalize(outw + vec3(0.0, 0.55, 0.0));
             dir = normalize(outw * 0.8 + vec3(0.0, -0.55, 0.0) + tang * (r3 - 0.5) * 0.6);
-            len = H * 0.075 * (1.15 - 0.5 * t) * (0.8 + 0.4 * r4) * grow;
+            len = H * 0.085 * (1.15 - 0.5 * t) * (0.8 + 0.4 * r4) * grow;
             ratio = mix(0.32, 0.42, r5);
             mask = select(MASK_DRY_F, 3.0, r3 < 0.6);
             extra = 10.0;
@@ -854,6 +870,21 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             extra = 11.0;
             dark = select(0.0, 1.0, knot);
             pl += sway * (pl.y / H) * (pl.y / H);
+        } else if (fk < ntr + max(3.0, st * 0.12)) {
+            // body of the crown: big soft dabs inside it, mostly in shade
+            let th = cam_ang + (r2 - 0.5) * 2.4;
+            let el = (r1 - 0.5) * 1.6;
+            let v = vec3(cos(th) * cos(el), sin(el), sin(th) * cos(el));
+            pl = vec3(0.0, 0.7 * H, 0.0) + v * vec3(0.19 * H, 0.3 * H, 0.19 * H) * 0.5;
+            nrm = v;
+            dir = tangent_in_plane(v, r3 * 6.28);
+            len = H * 0.16 * (0.85 + 0.3 * r4) * min(grow, 2.2);
+            ratio = mix(0.7, 0.9, r5);
+            mask = 4.0;
+            extra = 11.0 + aspen_gold(base.xz);
+            dark = select(0.0, 1.0, r0 < 0.6);
+            let yf = pl.y / H;
+            pl += sway * yf * yf;
         } else {
             let th = cam_ang + (r2 - 0.5) * 3.4;
             let el = asin(2.0 * r1 - 1.0) * 0.95;
@@ -864,7 +895,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             let flut = wind * 0.5 * sin(g.anim.x * 7.0 + f.b.y * 60.0 + fk);
             let d0v = tangent_in_plane(v, r3 * 6.28);
             dir = normalize(d0v + cross(v, d0v) * flut);
-            len = H * 0.06 * (0.8 + 0.4 * r4) * grow;
+            len = H * 0.072 * (0.8 + 0.4 * r4) * grow;
             ratio = mix(0.65, 0.85, r5);
             mask = select(4.0, 5.0, r3 < 0.35);
             extra = 11.0 + aspen_gold(base.xz);
@@ -874,16 +905,29 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
         }
     } else {
         // frailejón: a shaggy column of old leaves under a silver rosette
-        let ntr = max(2.0, st * 0.4);
+        let ntr = max(3.0, st * 0.45);
         let top = vec3(0.0, 0.84 * H, 0.0);
-        if (fk < ntr) {
-            let th = cam_ang + (r2 - 0.5) * 2.4;
-            let tr = 0.17 * (0.9 + 0.25 * r1);
-            pl = vec3(cos(th) * tr, r0 * 0.8 * H, sin(th) * tr);
+        if (fk < 2.0) {
+            // the column itself: one or two broad marks so it never reads as
+            // a few loose sticks
+            let side = vec3(-to_c.z, 0.0, to_c.x) / max(length(to_c.xz), 1e-3);
+            pl = vec3(0.0, 0.42 * H, 0.0) + side * (fk - 0.5) * 0.12;
+            nrm = normalize(vec3(to_c.x, 0.0, to_c.z) + vec3(0.0, 1e-3, 0.0));
+            dir = vec3(0.0, 1.0, 0.0);
+            len = 0.86 * H;
+            ratio = clamp(0.36 * min(grow, 1.6) / len, 0.12, 0.6);
+            mask = MASK_DRY_F;
+            mat = MAT_BARK;
+            extra = 12.0;
+        } else if (fk < ntr) {
+            // the shaggy skirt of dead leaves hanging down it
+            let th = cam_ang + (r2 - 0.5) * 2.6;
+            let tr = 0.2 * (0.9 + 0.25 * r1);
+            pl = vec3(cos(th) * tr, (0.06 + r0 * 0.78) * H, sin(th) * tr);
             nrm = vec3(cos(th), 0.0, sin(th));
-            dir = normalize(vec3(0.0, -1.0, 0.0) + nrm * 0.25);
-            len = (0.22 + 0.13 * r3) * min(grow, 2.0);
-            ratio = 0.36;
+            dir = normalize(vec3(0.0, -1.0, 0.0) + nrm * 0.35 + vec3(-sin(th), 0.0, cos(th)) * (r4 - 0.5) * 0.5);
+            len = (0.26 + 0.16 * r3) * min(grow, 2.0);
+            ratio = 0.5;
             mask = select(MASK_DRY_F, 3.0, r4 < 0.5);
             mat = MAT_BARK;
             extra = 12.0;
@@ -902,7 +946,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             let th = r2 * 6.28;
             let el = mix(0.3, 1.15, r1);
             let v = vec3(cos(th) * cos(el), sin(el), sin(th) * cos(el));
-            let ll = mix(0.28, 0.45, r3) * (0.7 + 0.3 * H / 2.0);
+            let ll = mix(0.34, 0.52, r3) * (0.7 + 0.3 * H / 2.0);
             pl = top + v * ll * 0.55;
             nrm = normalize(v + vec3(0.0, 0.6, 0.0));
             dir = v;

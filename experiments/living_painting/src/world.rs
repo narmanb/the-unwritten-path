@@ -943,24 +943,6 @@ impl World {
                 p.x += down.x * 0.25;
                 p.z += down.y * 0.25;
             }
-            // keep out of deep water
-            let lr = lake_r(p.x, p.z);
-            if lr < 0.93 {
-                let d = Vec2::new(p.x, p.z) - LAKE_CENTER;
-                let push = d.normalize_or_zero() * 0.12;
-                p.x += push.x;
-                p.z += push.y;
-            }
-            // the world's lakes: wade in a little, no further
-            let q = Vec2::new(p.x, p.z);
-            for l in crate::worldmap::lakes() {
-                let d = q - l.c;
-                if d.length() < l.reach() && self.height(p.x, p.z) < l.level - 0.35 {
-                    let push = d.normalize_or_zero() * 0.12;
-                    p.x += push.x;
-                    p.z += push.y;
-                }
-            }
             // tree trunks and frailejones out in the world
             let q = Vec2::new(p.x, p.z);
             let mut shove = Vec2::ZERO;
@@ -980,5 +962,43 @@ impl World {
         p.x = p.x.clamp(-lim, lim);
         p.z = p.z.clamp(-lim, lim);
         p
+    }
+
+    /// How deep the water is here (<= 0 on dry ground).
+    pub fn water_depth(&self, x: f32, z: f32) -> f32 {
+        let h = self.height(x, z);
+        let mut d = -1.0f32;
+        if crate::worldmap::home_w(x, z) > 0.5 {
+            d = d.max(WATER_Y - h);
+        }
+        let q = Vec2::new(x, z);
+        for l in crate::worldmap::lakes() {
+            if (q - l.c).length() < l.reach() {
+                d = d.max(l.level - h);
+            }
+        }
+        d
+    }
+
+    /// One step of walking from `from` toward `to`: collisions, then water
+    /// stops you at the shore (no swimming yet). Slides along the shore when
+    /// only one direction is blocked; never traps you if you start in water.
+    pub fn walk_step(&self, from: Vec3, to: Vec3, radius: f32) -> Vec3 {
+        const WADE: f32 = 0.3;
+        let p = self.collide(to, radius);
+        let depth_now = self.water_depth(from.x, from.z);
+        let ok = |q: Vec3| {
+            let d = self.water_depth(q.x, q.z);
+            d < WADE || d < depth_now - 0.01
+        };
+        if ok(p) {
+            return p;
+        }
+        for q in [Vec3::new(p.x, p.y, from.z), Vec3::new(from.x, p.y, p.z)] {
+            if ok(q) {
+                return self.collide(q, radius);
+            }
+        }
+        Vec3::new(from.x, p.y, from.z)
     }
 }

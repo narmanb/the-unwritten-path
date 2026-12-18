@@ -73,7 +73,7 @@ const CLOUD_INSTANCES: u32 = 96 * 96 * 2;
 const RING_LEVELS: u32 = 8;
 const RING_C0: f32 = 0.35;
 /// flora distance tiers (m) and the most marks a plant can have in each
-const FLORA_TIERS: [(f32, u32); 4] = [(45.0, 200), (100.0, 113), (200.0, 37), (420.0, 14)];
+const FLORA_TIERS: [(f32, u32); 4] = [(45.0, 280), (100.0, 160), (200.0, 52), (420.0, 20)];
 const FLORA_FRAILEJON_R: f32 = 160.0;
 const FLORA_MAX: usize = 24_000;
 

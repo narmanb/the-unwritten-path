@@ -50,8 +50,7 @@ fn walker_collides_with_trunks_and_stays_dry() {
     assert!(d > t.trunk_r + 0.2, "pushed to {d}");
     let mut p = Vec3::new(LAKE_CENTER.x - 20.0, 1.6, LAKE_CENTER.y);
     for _ in 0..200 {
-        p.x += 0.1;
-        p = w.collide(p, 0.45);
+        p = w.walk_step(p, p + Vec3::X * 0.1, 0.45);
     }
     assert!(lake_r(p.x, p.z) > 0.85, "walked into the lake: {}", lake_r(p.x, p.z));
 }
@@ -82,9 +81,7 @@ fn walker_cannot_climb_the_cliff_face() {
 fn walk(w: &World, from: glam::Vec2, dir: glam::Vec2, steps: usize) -> Vec3 {
     let mut p = Vec3::new(from.x, w.height(from.x, from.y) + EYE_HEIGHT, from.y);
     for _ in 0..steps {
-        p.x += dir.x * 0.1;
-        p.z += dir.y * 0.1;
-        p = w.collide(p, 0.45);
+        p = w.walk_step(p, p + Vec3::new(dir.x, 0.0, dir.y) * 0.1, 0.45);
         p.y = w.height(p.x, p.z) + EYE_HEIGHT;
         assert!(p.is_finite());
     }
@@ -135,6 +132,20 @@ fn world_lakes_hold_their_water() {
                 assert!(h > l.level - 0.05, "lake at {:?} spills at {:?}: ground {h} level {}", l.c, q, l.level);
             }
         }
+    }
+}
+
+#[test]
+fn walker_stops_at_world_lake_shores() {
+    let w = World::build();
+    for l in living_painting::worldmap::lakes() {
+        // walk straight at the middle from outside the shore: stop dry
+        let start = l.c + glam::Vec2::new(l.r * 1.6, 0.0);
+        let p = walk(&w, start, glam::Vec2::new(-1.0, 0.0), (l.r * 1.6 * 10.0) as usize);
+        assert!(w.water_depth(p.x, p.z) < 0.31, "waded {} m deep into the lake at {:?}", w.water_depth(p.x, p.z), l.c);
+        // and you can always walk back out
+        let q = walk(&w, glam::Vec2::new(p.x, p.z), glam::Vec2::new(1.0, 0.0), 100);
+        assert!(q.x > p.x + 5.0, "stuck at the shore of the lake at {:?}", l.c);
     }
 }
 

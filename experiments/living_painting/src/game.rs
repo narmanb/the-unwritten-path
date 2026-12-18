@@ -407,7 +407,7 @@ impl Game {
         let f = Vec3::new(self.cam.yaw.sin(), 0.0, -self.cam.yaw.cos());
         let r = Vec3::new(-f.z, 0.0, f.x);
         let mut p = self.cam.pos + (f * mv.y + r * mv.x) * speed * dt;
-        p = self.world.collide(p, 0.45);
+        p = self.world.walk_step(self.cam.pos, p, 0.45);
         let ground = self.world.height(p.x, p.z).max(-0.2) + EYE_HEIGHT;
         let k = 1.0 - (-dt * 14.0).exp();
         p.y = p.y + (ground - p.y) * k;

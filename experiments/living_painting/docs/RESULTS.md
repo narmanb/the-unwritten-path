@@ -217,3 +217,14 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
     ahead with poppies pushed to both sides.
 - Walk flicker (default path walk, 540p, mean temporal second difference):
   0.0163 → 0.0165 overall, 0.0228 → 0.0228 near the camera; unchanged.
+
+## Update 8 — quick fixes before the world expansion
+
+- Walking speed 3.4 → 5 m/s. Pushing the stick all the way out (or Shift on
+  a keyboard) runs at up to 10 m/s (was 7.5, keyboard only).
+- Clouds halfway up the sky: the soft overhead treatment now starts lower
+  (about 8° above the horizon instead of 17°), so the round-blob look is
+  limited to clouds near the horizon.
+- Cliff shadow strokes are warm grey instead of blue-violet, which from a
+  distance read as holes in the rock.
+- Boulders sit deeper in the ground.

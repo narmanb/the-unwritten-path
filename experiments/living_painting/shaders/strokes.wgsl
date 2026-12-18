@@ -510,7 +510,7 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     // overhead (estimated from the cell's height above the eye) keep nearly
     // every cell, so the marks overlap into a soft body
     let rel0 = vec3(q.x + off.x, hgt, q.y + off.y) - g.cam_pos.xyz;
-    let oh = smoothstep(0.3, 0.8, rel0.y / length(rel0));
+    let oh = smoothstep(0.14, 0.6, rel0.y / length(rel0));
     if (dens < 0.04 || r2 > dens * mix(1.6, 3.5, oh)) {
         return offscreen();
     }

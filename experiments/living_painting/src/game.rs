@@ -2,7 +2,7 @@
 
 use crate::render::{Camera, FrameStats, Settings, View, ANIM_LEVELS, ANIM_NAMES, CLOUD_NAMES, QUALITY_NAMES, RES_PRESETS};
 use crate::ui::UiBuilder;
-use crate::world::{World, EYE_HEIGHT};
+use crate::world::{smoothstep, World, EYE_HEIGHT};
 use glam::{Vec2, Vec3};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -387,7 +387,10 @@ impl Game {
         if mv.length() > 1.0 {
             mv = mv.normalize();
         }
-        let speed = if self.keys.contains(&Key::Run) { 7.5 } else { 3.4 };
+        // walk at 5 m/s; push the stick all the way out (or hold Shift) to run
+        let push = mv.length();
+        let run = if self.keys.contains(&Key::Run) { 1.0 } else { smoothstep(0.88, 0.99, push) };
+        let speed = 5.0 + 5.0 * run;
         let f = Vec3::new(self.cam.yaw.sin(), 0.0, -self.cam.yaw.cos());
         let r = Vec3::new(-f.z, 0.0, f.x);
         let mut p = self.cam.pos + (f * mv.y + r * mv.x) * speed * dt;

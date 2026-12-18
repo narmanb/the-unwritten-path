@@ -459,7 +459,7 @@ fn palette_for(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32) -> Palette {
     } else if (mat < 12.5) {
         // rock: violet shadows, warm grey, sunlit ochre
         // grey limestone: blue-violet shadow, cool grey, warm sunlit grey
-        pal.s = vec3(0.17, 0.18, 0.36);
+        pal.s = vec3(0.27, 0.25, 0.33);   // warm grey shadow (a blue one read as sky holes)
         pal.m = vec3(0.50, 0.50, 0.54);
         pal.l = vec3(0.90, 0.87, 0.78);
     } else {

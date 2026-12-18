@@ -703,7 +703,7 @@ fn make_boulders(terrain: &Terrain, trees: &[Tree]) -> Vec<Boulder> {
             continue;
         }
         let h = terrain.height(xz.x, xz.y);
-        out.push(Boulder { c: Vec3::new(xz.x, h + 0.15 * rad, xz.y), r: rad });
+        out.push(Boulder { c: Vec3::new(xz.x, h - 0.08 * rad, xz.y), r: rad });
     }
     out
 }

@@ -367,7 +367,7 @@ studied in Update 12.
 - Not yet confirmed on a phone: all of the above. Startup and memory are
   unchanged.
 
-## Update 12 — the cliff from the owner's video, and a hide-buttons option (0.1.15)
+## Update 12 — the cliff from the owner's video, and a hide-buttons option (0.1.16; build 15 was cancelled by a docs push)
 
 Update 11 couldn't use the owner's video (the Drive connector refused a
 file over 10 MB); the direct Drive download works, and the video was
@@ -393,3 +393,12 @@ studied for this update.
   again 5 seconds after the last tap, but never while Settings is open.
   A new test covers this.
 - Not yet confirmed on a phone.
+
+## Next (after 0.1.16)
+
+- **Settings panel fits the screen.** On the owner's phone the last row
+  (Quality, Immersive) ran past the bottom edge; nothing was missing. The
+  rows now shrink to the height left under the top buttons, with a third
+  column on short, wide screens. A test checks that every row is on
+  screen at the phone's shape and three others.
+

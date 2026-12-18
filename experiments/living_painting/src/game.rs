@@ -577,22 +577,31 @@ impl Game {
                 (format!("Pause: {}", on_off(self.paused)), Action::TogglePause),
                 (format!("Immersive: {}", on_off(self.immersive)), Action::ToggleImmersive),
             ];
-            let cols = 2;
-            let per_col = rows.len().div_ceil(cols);
-            let rh = bh * 0.92;
-            let gap = rh * 0.12;
+            // the panel always fits on screen: rows shrink to the height
+            // left under the top buttons, and a third column opens up on
+            // short, wide screens rather than squashing the rows too far
             let usable_w = w - sl - sr;
-            let cw = ((usable_w - pad * 3.0) / cols as f32).min(bh * 6.5);
+            let py = y0 + bh + pad;
+            let avail_h = (h - _sb - pad - py).max(bh);
+            let fit = |cols: usize| (avail_h / rows.len().div_ceil(cols) as f32 / 1.12).min(bh * 0.92);
+            let mut cols = 2;
+            if fit(2) < bh * 0.7 && (usable_w - pad * 4.0) / 3.0 >= bh * 4.6 {
+                cols = 3;
+            }
+            let per_col = rows.len().div_ceil(cols);
+            let rh = fit(cols);
+            let gap = rh * 0.12;
+            let row_scale = scale.min((rh * 0.5 / 7.0).floor()).max(2.0);
+            let cw = ((usable_w - pad * (cols as f32 + 1.0)) / cols as f32).min(bh * 6.5);
             let total_w = cw * cols as f32 + pad * (cols as f32 - 1.0);
             let px = sl + (usable_w - total_w) * 0.5;
-            let py = y0 + bh + pad;
             let total_h = per_col as f32 * (rh + gap);
             ui.rect(px - pad * 0.5, py - pad * 0.5, total_w + pad, total_h + pad, [0.05, 0.04, 0.08, 0.6]);
             for (i, (label, a)) in rows.into_iter().enumerate() {
                 let c = i / per_col;
                 let r = i % per_col;
                 let rect = [px + c as f32 * (cw + pad), py + r as f32 * (rh + gap), cw, rh];
-                self.add_button(&mut ui, rect, &label, a, [0.16, 0.13, 0.22, 0.9], text_c, scale);
+                self.add_button(&mut ui, rect, &label, a, [0.16, 0.13, 0.22, 0.9], text_c, row_scale);
             }
         } else if self.touches.values().any(|t| matches!(t.role, TouchRole::Move(_))) {
             // draw the movement stick under the thumb

@@ -201,3 +201,23 @@ fn hidden_buttons_come_back_from_the_top_right_corner() {
     g.build_ui();
     assert!(g.buttons.is_empty(), "hidden again after the timeout");
 }
+
+#[test]
+fn settings_panel_fits_on_screen() {
+    use glam::Vec2;
+    use living_painting::game::Game;
+    use std::sync::Arc;
+    let mut g = Game::new(Arc::new(World::build()));
+    // the owner's phone in landscape, plus a short and a tall shape
+    for (w, h) in [(2000.0, 923.0), (2340.0, 1080.0), (1600.0, 600.0), (1280.0, 800.0)] {
+        g.screen = Vec2::new(w, h);
+        g.safe = [0.0; 4];
+        g.menu_open = true;
+        g.build_ui();
+        assert!(g.buttons.len() > 10, "menu rows present");
+        for b in &g.buttons {
+            let [x, y, bw, bh] = b.rect;
+            assert!(x >= 0.0 && y >= 0.0 && x + bw <= w + 0.5 && y + bh <= h + 0.5, "{w}x{h}: {:?} off screen at {:?}", b.action, b.rect);
+        }
+    }
+}

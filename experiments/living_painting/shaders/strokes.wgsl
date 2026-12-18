@@ -146,6 +146,31 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
         } else {
             flutter = 0.07 * gust_k * sin(wt * 2.0 + seed * 30.0);
         }
+        // flowers nod a little in the wind (never much)
+        if (mat == MAT_FLOWER) {
+            let nod = (0.012 * min(g.sun.w, 3.0) * motion + 0.035 * gust_k) * (0.55 + 0.45 * sin(wt * 2.1 + seed * 25.0));
+            p += vec3(wd2.x, 0.0, wd2.y) * nod;
+        }
+        // flowers and upright blades part around the walker, then close again
+        if (mat == MAT_FLOWER || dir.y > 0.7) {
+            var push = vec2(0.0);
+            for (var k = 0; k < 4; k++) {
+                let tp = g.trail[k];
+                let dv = p.xz - tp.xy;
+                let r = length(dv);
+                push += dv / max(r, 0.05) * tp.z * (1.0 - smoothstep(0.25, 1.3, r));
+            }
+            let pl = length(push);
+            if (pl > 1.0) {
+                push /= pl;
+            }
+            if (mat == MAT_FLOWER) {
+                p += vec3(push.x, -0.12 * min(pl, 1.0), push.y) * 0.4;
+            } else {
+                dir = normalize(dir + vec3(push.x, 0.0, push.y) * 1.4);
+                p += vec3(push.x, 0.0, push.y) * 0.12;
+            }
+        }
     }
     if (obj == 3.0 || obj == 4.0 + g.arch_c.w) {
         p.y += g.castle_c.w;
@@ -482,7 +507,11 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let r5 = hash_f(pcg(h0 + 5u));
     let q = (vec2<f32>(ci) + vec2(r0, r1)) * cs;
     let dens = cloud_density(q, layer);
-    if (dens < 0.04 || r2 > dens * 1.6) {
+    // overhead (estimated from the cell's height above the eye) keep nearly
+    // every cell, so the marks overlap into a soft body
+    let rel0 = vec3(q.x + off.x, hgt, q.y + off.y) - g.cam_pos.xyz;
+    let oh = smoothstep(0.3, 0.8, rel0.y / length(rel0));
+    if (dens < 0.04 || r2 > dens * mix(1.6, 3.5, oh)) {
         return offscreen();
     }
     let wp = vec3(q.x + off.x, hgt + (r3 - 0.5) * cs * 0.5, q.y + off.y);
@@ -500,12 +529,13 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let len = cs * mix(1.2, 1.8, r5) * select(1.0, 1.4, layer == 1u);
     var s: SIn;
     // overhead marks would be huge: cap their angular size, keep them soft
-    s.a = vec4(d, min(len / dist, 0.11));
-    s.b = vec4(t2, select(0.62, 0.36, layer == 1u) * mix(0.8, 1.2, r0));
+    // overhead: bigger, rounder, softer marks that overlap (no spiky shards)
+    s.a = vec4(d, min(len / dist * (1.0 + 0.5 * oh), mix(0.11, 0.26, oh)));
+    s.b = vec4(t2, mix(select(0.62, 0.36, layer == 1u), 0.72, oh) * mix(0.8, 1.2, r0));
     s.c = vec4(dens, lit, f32(layer), fract(r3 * 7.13 + r5));
-    s.d = vec4(MAT_CLOUD, 2.0, select(0.0, 4.0, r4 < 0.6), 0.0);
+    s.d = vec4(MAT_CLOUD, 2.0, select(0.0, 4.0, r4 < mix(0.6, 1.0, oh)), 0.0);
     var o = stroke_body(vi, s);
-    o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.04, 0.3, dens);
+    o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.04, 0.3, dens) * (1.0 - 0.8 * oh);
     return o;
 }
 

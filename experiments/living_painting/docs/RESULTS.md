@@ -177,3 +177,43 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
   off → 4x) and *Settings → Cloud cover* (none / few / some / lots).
   Checked: a 10 s still-camera time-lapse at 3x shows steady drift; mean
   temporal second difference in the sky band 0.0053.
+
+## Update 7 — no sky through the cliff top, clouds overhead, flowers move
+
+- **Sky peeking through the cliff top and the castle hill (owner video).**
+  Cause: the terrain march stepped half the height gap at a time. At a steep
+  crest that step could carry a ray right through the top of the face and out
+  above the plateau, so a frame-dependent sliver of the crest showed sky.
+  Fix: the march now uses a precomputed slope bound (the steepest slope within
+  3, 12 and 48 m of each point, built once at start-up). It steps only as far
+  as the ground could possibly rise in that distance, so it can't jump through
+  a crest, and it still takes long strides over open meadow.
+  Checked in software at 960×540 (material view, walking straight at the
+  cliff):
+  - The old march lost up to 1,400 px of crest per frame to sky, a different
+    amount each frame. The new one loses about 5 px, which is edge noise.
+  - Walking at the castle hill, the only change is at the far world edge,
+    where the old march painted a fake strip of ground once it ran out of
+    steps.
+  - The underpainting pass is faster than before (about 0.14 s vs 0.22 s per
+    software frame).
+  - Not yet checked on a phone.
+- **Clouds overhead.** Cloud patches are now a few hundred metres across
+  instead of 500–800 m, so some usually sit overhead, not only along the
+  horizon. Cover levels are a little higher (few / some / lots). Looking up,
+  separate cloud marks give way to the sky's own swirl strokes and the
+  underpainting carrying the cloud colour, so overhead clouds read as soft
+  painted masses instead of chips or shards. The low, horizon-ward clouds
+  keep their puffy marks.
+- **Flowers.**
+  - They nod slightly downwind and bob a little, more in gusts; it stays
+    small even at 4x wind.
+  - Flowers and upright grass part around the walker: the renderer keeps
+    where you are, where you'll be in a moment, and where you were 0.7 s and
+    1.4 s ago. Stems lean away from those points and flower heads move up to
+    about 0.4 m aside and dip. The older points fade over 2.5 s, so the
+    meadow closes up again behind you.
+  - Checked by walking through the poppy field at (-62, -74): a lane opens
+    ahead with poppies pushed to both sides.
+- Walk flicker (default path walk, 540p, mean temporal second difference):
+  0.0163 → 0.0165 overall, 0.0228 → 0.0228 near the camera; unchanged.

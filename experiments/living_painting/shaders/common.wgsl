@@ -17,6 +17,7 @@ struct Globals {
     island: vec4<f32>,     // xyz, w = number of trees
     anim: vec4<f32>,       // wind clock, sky clock, brush jitter level, near-detail radius (m)
     clouds: vec4<f32>,     // cloud clock, cover (< -0.5: no clouds), unused, unused
+    trail: array<vec4<f32>, 4>,  // walker: ahead, now, 0.7 s and 1.4 s ago (x, z, strength)
 };
 
 struct TreeData {
@@ -37,6 +38,7 @@ struct WorldData {
 @group(0) @binding(1) var<uniform> w: WorldData;
 @group(0) @binding(2) var height_tex: texture_2d<f32>;
 @group(0) @binding(3) var lin_samp: sampler;
+@group(0) @binding(4) var slope_tex: texture_2d<f32>;   // steepest slope within 12 m (r) / 3 m (g) / 48 m (b)
 
 const WORLD_HALF: f32 = 100.0;
 const WATER_Y: f32 = 0.0;
@@ -325,7 +327,9 @@ fn cloud_offset(layer: u32) -> vec2<f32> {
 }
 
 fn cloud_density(q: vec2<f32>, layer: u32) -> f32 {
-    var s = q / select(520.0, 780.0, layer == 1u);
+    // patches a few hundred metres across, so there are usually some
+    // overhead as well as on the horizon
+    var s = q / select(300.0, 470.0, layer == 1u);
     if (layer == 1u) {
         s.x *= 0.45;   // the high layer is stretched into streaks
     }
@@ -364,7 +368,8 @@ fn sky_with_clouds(rd: vec3<f32>) -> vec3<f32> {
             let sun_xz = normalize(g.sun.xz);
             let lit = 1.0 - 0.55 * cloud_density(q + sun_xz * 60.0, l);
             let fade = exp(-t / 3200.0) * smoothstep(0.01, 0.1, rd.y);
-            c = mix(c, cloud_colour(rd, lit), dens * fade * 0.8);
+            // stronger overhead, where the cloud strokes are sparser on screen
+            c = mix(c, cloud_colour(rd, lit), dens * fade * mix(0.8, 1.0, smoothstep(0.3, 0.8, rd.y)));
         }
     }
     return c;

@@ -253,6 +253,58 @@ pub struct Terrain {
 }
 
 impl Terrain {
+    /// For every texel, the steepest slope of the (bilinear) height field
+    /// within `radius` metres. The terrain march divides its step by this, so
+    /// rays cannot jump through a cliff top, and can stride over flat meadow.
+    pub fn slope_bound(&self, radius: f32) -> Vec<f32> {
+        let n = HM_RES;
+        let cell = 2.0 * WORLD_HALF / (n - 1) as f32;
+        let mut s = vec![0.0f32; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let h = self.heights[j * n + i];
+                let mut m = 0.0f32;
+                if i + 1 < n {
+                    m = m.max((self.heights[j * n + i + 1] - h).abs());
+                }
+                if i > 0 {
+                    m = m.max((self.heights[j * n + i - 1] - h).abs());
+                }
+                if j + 1 < n {
+                    m = m.max((self.heights[(j + 1) * n + i] - h).abs());
+                }
+                if j > 0 {
+                    m = m.max((self.heights[(j - 1) * n + i] - h).abs());
+                }
+                s[j * n + i] = m / cell * std::f32::consts::SQRT_2;
+            }
+        }
+        // separable max filter (a square of side 2r contains the disc)
+        let r = (radius / cell).ceil() as isize;
+        let mut tmp = vec![0.0f32; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                let mut m = 0.0f32;
+                for k in -r..=r {
+                    let ii = (i as isize + k).clamp(0, n as isize - 1) as usize;
+                    m = m.max(s[j * n + ii]);
+                }
+                tmp[j * n + i] = m;
+            }
+        }
+        for j in 0..n {
+            for i in 0..n {
+                let mut m = 0.0f32;
+                for k in -r..=r {
+                    let jj = (j as isize + k).clamp(0, n as isize - 1) as usize;
+                    m = m.max(tmp[jj * n + i]);
+                }
+                s[j * n + i] = m;
+            }
+        }
+        s
+    }
+
     pub fn generate(path: &PathLine) -> Self {
         let n = HM_RES;
         let mut heights = vec![0.0; n * n];

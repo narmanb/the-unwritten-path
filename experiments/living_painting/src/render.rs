@@ -5,7 +5,7 @@ use crate::strokes::{Stroke, StrokeSet};
 use crate::ui::{self, UiVertex};
 use crate::world::{World, MAX_BLOBS, MAX_PROPS, MAX_TREES, TreeKind, HM_RES};
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -79,9 +79,9 @@ pub struct QualityParams {
 
 pub fn quality_params(q: usize) -> QualityParams {
     match q {
-        0 => QualityParams { steps: 72.0, max_dist: 230.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
-        1 => QualityParams { steps: 96.0, max_dist: 300.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
-        _ => QualityParams { steps: 136.0, max_dist: 380.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
+        0 => QualityParams { steps: 80.0, max_dist: 230.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
+        1 => QualityParams { steps: 110.0, max_dist: 300.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
+        _ => QualityParams { steps: 150.0, max_dist: 380.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
     }
 }
 
@@ -120,6 +120,7 @@ struct Globals {
     island: [f32; 4],
     anim: [f32; 4],
     clouds: [f32; 4],
+    trail: [[f32; 4]; 4],
 }
 
 #[repr(C)]
@@ -268,6 +269,8 @@ pub struct Renderer {
     cloud_coverage_pipe: wgpu::RenderPipeline,
     anim_clock: [f32; 3],
     last_time: Option<f32>,
+    /// recent walker positions (time, x, z), for flowers parting around you
+    trail: Vec<(f32, Vec2)>,
     post_pipe: wgpu::RenderPipeline,
     ui_pipe: wgpu::RenderPipeline,
     stroke_bgl: wgpu::BindGroupLayout,
@@ -386,6 +389,30 @@ impl Renderer {
             wgpu::Extent3d { width: HM_RES as u32, height: HM_RES as u32, depth_or_array_layers: 1 },
         );
         let hm_view = hm.create_view(&Default::default());
+        // steepest slope nearby, for safe terrain march steps (r16f)
+        let slope_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("terrain slope bound"),
+            size: wgpu::Extent3d { width: HM_RES as u32, height: HM_RES as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        // steepest slope within 12 m (r), 3 m (g) and 48 m (b)
+        let b12 = world.terrain.slope_bound(12.0);
+        let b3 = world.terrain.slope_bound(3.0);
+        let b48 = world.terrain.slope_bound(48.0);
+        let sdata: Vec<u16> = (0..b12.len()).flat_map(|i| [f32_to_f16(b12[i]), f32_to_f16(b3[i]), f32_to_f16(b48[i]), 0]).collect();
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &slope_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(&sdata),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(HM_RES as u32 * 8), rows_per_image: None },
+            wgpu::Extent3d { width: HM_RES as u32, height: HM_RES as u32, depth_or_array_layers: 1 },
+        );
+        let slope_view = slope_tex.create_view(&Default::default());
         let lin_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -490,6 +517,7 @@ impl Renderer {
                 bgl_entry(1, vf, uniform_ty()),
                 bgl_entry(2, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
                 bgl_entry(3, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                bgl_entry(4, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
             ],
         });
         let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -500,6 +528,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 1, resource: world_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&hm_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&lin_samp) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&slope_view) },
             ],
         });
         let stroke_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -662,6 +691,7 @@ impl Renderer {
             cloud_coverage_pipe,
             anim_clock: [0.0; 3],
             last_time: None,
+            trail: Vec::new(),
             post_pipe,
             ui_pipe,
             stroke_bgl,
@@ -744,6 +774,33 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Where the walker is, was, and is about to be: four points (x, z,
+    /// strength) the flowers and upright grass bend away from. Older points
+    /// lose strength over 2.5 s, so the meadow closes again behind you.
+    fn update_trail(&mut self, time: f32, pos: Vec3) -> [[f32; 4]; 4] {
+        let p = Vec2::new(pos.x, pos.z);
+        self.trail.retain(|(t, _)| *t <= time && time - *t < 2.6);
+        if self.trail.last().map_or(true, |(t, _)| time - *t >= 0.25) {
+            self.trail.push((time, p));
+        }
+        let age_str = |age: f32| (1.0 - age / 2.5).clamp(0.0, 1.0);
+        let pick = |want: f32| {
+            self.trail
+                .iter()
+                .min_by(|a, b| ((time - a.0) - want).abs().total_cmp(&((time - b.0) - want).abs()))
+                .map(|(t, q)| [q.x, q.y, age_str(time - t), 0.0])
+                .unwrap_or([p.x, p.y, 0.0, 0.0])
+        };
+        // a lead point ahead of you while walking: the flowers in front part
+        let back = pick(0.5);
+        let dt = self.trail.iter().min_by(|a, b| ((time - a.0) - 0.5).abs().total_cmp(&((time - b.0) - 0.5).abs())).map_or(0.0, |(t, _)| time - t);
+        let mv = p - Vec2::new(back[0], back[1]);
+        let speed = if dt > 0.05 { mv.length() / dt } else { 0.0 };
+        let lead = if speed > 0.2 { p + mv.normalize() * 0.9 } else { p };
+        let lead_s = (speed / 1.2).clamp(0.0, 1.0);
+        [[lead.x, lead.y, lead_s, 0.0], [p.x, p.y, 1.0, 0.0], pick(0.7), pick(1.4)]
+    }
+
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -788,7 +845,7 @@ impl Renderer {
         self.anim_clock[0] += dt * (0.4 + 0.6 * lv[0]) * m;
         self.anim_clock[1] += dt * lv[1] * m;
         self.anim_clock[2] += dt * lv[4] * m;
-        let cover = [-1.0, -0.12, 0.0, 0.14][settings.cloud_cover.min(3)];
+        let cover = [-1.0, -0.06, 0.06, 0.18][settings.cloud_cover.min(3)];
         let fl = lv[2] * m;
         let island_bob = fl * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
         let arch_bob = fl * 0.35 * (time * 0.52 + 1.0).sin();
@@ -811,6 +868,7 @@ impl Renderer {
             island: [self.world_consts[3][0], self.world_consts[3][1] + island_bob, self.world_consts[3][2], self.world_consts[3][3]],
             anim: [self.anim_clock[0], self.anim_clock[1], lv[3], near_r],
             clouds: [self.anim_clock[2], cover, 0.0, 0.0],
+            trail: self.update_trail(time, cam.pos),
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&g));
         let post = PostU {

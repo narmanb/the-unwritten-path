@@ -129,9 +129,19 @@ fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
             return 0.5 * (a + b);
         }
         last_t = t;
-        // step grows with distance: far ground needs less precision, and a
-        // missed overshoot is caught by the bisection above
-        t += max(0.5 * d, 0.01 + 0.022 * t);
+        // Safe step: within radius R the ground rises at most L per metre,
+        // so the gap d closes at most at (L*|rd.xz| - rd.y) per metre of ray.
+        // Stepping d / that rate (and no further than R) can't pass through
+        // a cliff top, while open country allows long strides. Three radii:
+        // 48 m for long strides, 12 m, and 3 m for short steps near steep
+        // ground (a wide bound alone is too timid there). Each is safe.
+        let sl = textureSampleLevel(slope_tex, lin_samp, terrain_uv(p.xz), 0.0).rgb + 0.02;
+        let hz = length(rd.xz);
+        let s12 = min(d / max(sl.x * hz - rd.y, 0.04), 12.0);
+        let s3 = min(d / max(sl.y * hz - rd.y, 0.04), 3.0);
+        let s48 = min(d / max(sl.z * hz - rd.y, 0.04), 48.0);
+        let lo = (0.01 + 0.022 * t) / (1.0 + 0.5 * sl.y);
+        t += max(max(max(s12, s3), s48), lo);
         if (t > t1) {
             return -1.0;
         }

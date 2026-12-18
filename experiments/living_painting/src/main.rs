@@ -60,6 +60,9 @@ mod headless {
         if opt(args, "--view").as_deref() == Some("under") {
             settings.view = View::Underpainting;
         }
+        if opt(args, "--view").as_deref() == Some("material") {
+            settings.view = View::Material;
+        }
         let time: f32 = opt(args, "--time").map(|v| v.parse().unwrap()).unwrap_or(3.0);
 
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -120,6 +123,21 @@ mod headless {
             let fps: f32 = opt(args, "--fps").map(|v| v.parse().unwrap()).unwrap_or(30.0);
             let s0: f32 = opt(args, "--start").map(|v| v.parse().unwrap()).unwrap_or(0.06);
             let len = world.path.length();
+            // --line x0,z0,x1,z1: walk straight from one point to another
+            let line: Option<Vec<f32>> = opt(args, "--line").map(|v| v.split(',').map(|x| x.parse().unwrap()).collect());
+            if let Some(l) = line {
+                let (a, b) = (Vec2::new(l[0], l[1]), Vec2::new(l[2], l[3]));
+                let d = (b - a).normalize();
+                for f in 0..frames {
+                    let t = time + f as f32 / fps;
+                    let pos = a + (b - a) * (f as f32 / (frames.max(2) - 1) as f32);
+                    game.cam.pos = Vec3::new(pos.x, world.terrain.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
+                    game.cam.yaw = d.x.atan2(-d.y);
+                    game.cam.pitch = opt(args, "--pitch").map(|v| v.parse().unwrap()).unwrap_or(0.05);
+                    shoot(&mut game, &settings, t, &format!("f{f:04}"), &mut r);
+                }
+                return;
+            }
             for f in 0..frames {
                 let t = time + f as f32 / fps;
                 let s = s0 + (f as f32 / fps) * 1.4 / len;

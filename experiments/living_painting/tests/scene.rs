@@ -168,3 +168,36 @@ fn flora_trunks_collide_and_the_world_has_an_edge() {
     let p = walk(&w, glam::Vec2::new(lim - 10.0, 0.0), glam::Vec2::new(1.0, 0.0), 300);
     assert!(p.x <= lim + 1e-3);
 }
+
+#[test]
+fn hidden_buttons_come_back_from_the_top_right_corner() {
+    use glam::Vec2;
+    use living_painting::game::{Game, TouchPhase};
+    use std::sync::Arc;
+    let mut g = Game::new(Arc::new(World::build()));
+    g.screen = Vec2::new(1600.0, 720.0);
+    g.safe = [0.0; 4];
+    g.build_ui();
+    assert!(!g.buttons.is_empty(), "buttons show by default");
+    g.settings.hide_hud = true;
+    g.update(6.0);
+    g.build_ui();
+    assert!(g.buttons.is_empty(), "hidden after the option is on");
+    // a tap elsewhere doesn't bring them back
+    g.touch(1, TouchPhase::Start, Vec2::new(800.0, 400.0));
+    g.touch(1, TouchPhase::End, Vec2::new(800.0, 400.0));
+    g.build_ui();
+    assert!(g.buttons.is_empty());
+    // the top-right corner does, without pressing what was under it
+    g.touch(2, TouchPhase::Start, Vec2::new(1580.0, 20.0));
+    g.touch(2, TouchPhase::End, Vec2::new(1580.0, 20.0));
+    g.build_ui();
+    assert!(!g.buttons.is_empty(), "corner tap shows the buttons");
+    assert!(!g.menu_open);
+    // and they go away again after a few seconds
+    for _ in 0..60 {
+        g.update(0.1);
+    }
+    g.build_ui();
+    assert!(g.buttons.is_empty(), "hidden again after the timeout");
+}

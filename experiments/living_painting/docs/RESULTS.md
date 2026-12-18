@@ -320,11 +320,38 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
 - **FPS counter:** a new Settings option (FPS counter on/off) shows the frame
   rate in the top-left corner. It went out first in 0.1.12.
 
+## Update 12 — the cliff from the owner's video, and a hide-buttons option (0.1.15)
+
+Update 11 couldn't use the owner's video (the Drive connector refused a
+file over 10 MB); the direct Drive download works, and the video was
+studied for this update.
+
+- **The cliff looked like fog.** In the video the home cliff is a pale,
+  see-through smear: ghostly swirls and soft green bands, with long
+  streaks dragged down it. Rendering it layer by layer (underpainting
+  only, big marks only, small marks only) showed:
+  - The underpainting laid the meadow's brush texture and its violet and
+    yellow accents over the bare rock too. Projected on a near-vertical
+    face, that texture turns into the ghostly swirls. Bare rock now has
+    only its own strata and cracks.
+  - The home limestone was nearly white in the light, and the lavender
+    haze washed it into the sky. It is now warmer and a little deeper in
+    tone.
+  - The world-ground marks (the rings) could land on the cliff face, at a
+    mid-face height, from 50 m on Low quality. They now wait until the
+    cliff's own big marks fade, at twice the old distance (Update 11).
+- **Hide buttons (new Settings option).** When it's on, the buttons are
+  hidden and only a faint corner mark shows where they are. A tap in the
+  top-right corner brings them back without pressing anything. They hide
+  again 5 seconds after the last tap, but never while Settings is open.
+  A new test covers this.
+- Not yet confirmed on a phone.
+
 ## Update 11 — clouds, quieter sky, cliff and tree performance (0.1.14)
 
-From the owner's 0.1.13 phone test. Their video was over the Drive
-connector's 10 MB download limit, so the cliff and background fixes below
-work from their description and from software renders.
+From the owner's 0.1.13 phone test. The cliff and background fixes below
+were made from their description and software renders; the video was
+studied in Update 12.
 
 - **Clouds only on the horizon, and round "bokeh" blobs overhead.**
   - Overhead cloud marks were drawn at 20% strength as big round dabs. They

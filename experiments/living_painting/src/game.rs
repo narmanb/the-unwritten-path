@@ -66,6 +66,7 @@ pub enum Action {
     CycleQuality,
     ToggleOverlay,
     ToggleFps,
+    ToggleHideHud,
     NextViewpoint,
     Reset,
     TogglePause,
@@ -93,6 +94,9 @@ pub struct Button {
     pub rect: [f32; 4],
     pub action: Action,
 }
+
+/// how long hidden buttons stay up after the corner is tapped (s)
+const HUD_SHOW_SECS: f32 = 5.0;
 
 pub const FRAME_CAPS: [(u32, &str); 3] = [(60, "60 FPS"), (30, "30 FPS"), (0, "Display rate")];
 
@@ -124,6 +128,8 @@ pub struct Game {
     pub total_strokes: usize,
     pub screen: Vec2,
     pub toast: Option<(String, f32)>,
+    /// with "Hide buttons" on: seconds the buttons stay up after a corner tap
+    hud_timer: f32,
 }
 
 impl Game {
@@ -156,6 +162,7 @@ impl Game {
             total_strokes: 0,
             screen: Vec2::new(1280.0, 720.0),
             toast: None,
+            hud_timer: 0.0,
         };
         g.go_to_viewpoint(0);
         g
@@ -240,6 +247,11 @@ impl Game {
                 s.overlay = !s.overlay;
                 return;
             }
+            Action::ToggleHideHud => {
+                s.hide_hud = !s.hide_hud;
+                self.hud_timer = HUD_SHOW_SECS;
+                if s.hide_hud { "Buttons hide: tap the top-right corner to show them".to_string() } else { "Buttons always shown".to_string() }
+            }
             Action::ToggleFps => {
                 s.show_fps = !s.show_fps;
                 return;
@@ -290,9 +302,38 @@ impl Game {
             .map(|b| b.action)
     }
 
+    /// true when the buttons are hidden (the "Hide buttons" option)
+    fn hud_hidden(&self) -> bool {
+        self.settings.hide_hud && !self.menu_open && self.hud_timer <= 0.0
+    }
+
+    /// the corner that brings hidden buttons back
+    fn in_hud_corner(&self, p: Vec2) -> bool {
+        let [_, st, sr, _] = self.safe;
+        p.x > self.screen.x - sr - self.screen.x * 0.22 && p.y < st + self.screen.y * 0.2
+    }
+
+    /// a tap while the buttons are hidden: the corner shows them (and the tap
+    /// is used up); anywhere else it is an ordinary touch
+    fn reveal_hud(&mut self, p: Vec2) -> bool {
+        if self.hud_hidden() && self.in_hud_corner(p) {
+            self.hud_timer = HUD_SHOW_SECS;
+            return true;
+        }
+        if self.settings.hide_hud && self.hud_timer > 0.0 {
+            // any use of the buttons keeps them up a while longer
+            self.hud_timer = HUD_SHOW_SECS;
+        }
+        false
+    }
+
     pub fn touch(&mut self, id: u64, phase: TouchPhase, p: Vec2) {
         match phase {
             TouchPhase::Start => {
+                if self.reveal_hud(p) {
+                    self.touches.insert(id, TouchState { role: TouchRole::Button, last: p });
+                    return;
+                }
                 if let Some(a) = self.hit_button(p) {
                     self.act(a);
                     self.touches.insert(id, TouchState { role: TouchRole::Button, last: p });
@@ -339,6 +380,9 @@ impl Game {
     pub fn mouse_button(&mut self, down: bool, p: Option<Vec2>) {
         if down {
             if let Some(p) = p {
+                if self.reveal_hud(p) {
+                    return;
+                }
                 if let Some(a) = self.hit_button(p) {
                     self.act(a);
                     return;
@@ -362,6 +406,9 @@ impl Game {
     }
 
     pub fn update(&mut self, dt: f32) {
+        if self.hud_timer > 0.0 && !self.menu_open {
+            self.hud_timer -= dt;
+        }
         let dt = dt.clamp(0.0, 0.1);
         if let Some((_, t)) = &mut self.toast {
             *t -= dt;
@@ -448,18 +495,27 @@ impl Game {
         let bw = bh * 3.0;
         let x0 = w - sr - pad - bw;
         let y0 = st + pad;
-        self.add_button(&mut ui, [x0, y0, bw, bh], "Settings", Action::ToggleMenu, panel, text_c, scale);
-        let label = if self.settings.view == View::Underpainting { "Show strokes" } else { "Underpaint" };
-        self.add_button(&mut ui, [x0 - pad - bw, y0, bw, bh], label, Action::QuickCompare, panel, text_c, scale);
+        let hidden = self.hud_hidden();
+        if hidden {
+            // only a faint corner mark says where the buttons are
+            let m = bh * 0.32;
+            ui.rect(w - sr - pad - m, y0, m, m * 0.22, [1.0, 0.97, 0.9, 0.28]);
+            ui.rect(w - sr - pad - m * 0.22, y0, m * 0.22, m, [1.0, 0.97, 0.9, 0.28]);
+        }
+        if !hidden {
+            self.add_button(&mut ui, [x0, y0, bw, bh], "Settings", Action::ToggleMenu, panel, text_c, scale);
+            let label = if self.settings.view == View::Underpainting { "Show strokes" } else { "Underpaint" };
+            self.add_button(&mut ui, [x0 - pad - bw, y0, bw, bh], label, Action::QuickCompare, panel, text_c, scale);
 
-        // animation strength buttons, stacked under Settings (hidden while the menu is open)
-        if !self.menu_open {
-            let ah = bh * 0.8;
-            let ag = pad * 0.45;
-            for k in 0..ANIM_NAMES.len() {
-                let label = format!("{} {}", ANIM_NAMES[k], anim_label(self.settings.anim[k]));
-                let y = y0 + bh + pad + k as f32 * (ah + ag);
-                self.add_button(&mut ui, [x0, y, bw, ah], &label, Action::CycleAnim(k), panel, text_c, scale);
+            // animation strength buttons, stacked under Settings (hidden while the menu is open)
+            if !self.menu_open {
+                let ah = bh * 0.8;
+                let ag = pad * 0.45;
+                for k in 0..ANIM_NAMES.len() {
+                    let label = format!("{} {}", ANIM_NAMES[k], anim_label(self.settings.anim[k]));
+                    let y = y0 + bh + pad + k as f32 * (ah + ag);
+                    self.add_button(&mut ui, [x0, y, bw, ah], &label, Action::CycleAnim(k), panel, text_c, scale);
+                }
             }
         }
 
@@ -513,6 +569,7 @@ impl Game {
                 (format!("Resolution: {}p", RES_PRESETS[self.settings.res_index]), Action::CycleRes(1)),
                 (format!("Quality: {}", QUALITY_NAMES[self.settings.quality]), Action::CycleQuality),
                 (format!("FPS counter: {}", on_off(self.settings.show_fps)), Action::ToggleFps),
+                (format!("Hide buttons: {}", on_off(self.settings.hide_hud)), Action::ToggleHideHud),
                 (format!("Timing overlay: {}", on_off(self.settings.overlay)), Action::ToggleOverlay),
                 (format!("Frame cap: {}", FRAME_CAPS[self.frame_cap].1), Action::CycleFrameCap),
                 (format!("Viewpoint: {}", viewpoints()[self.viewpoint].name), Action::NextViewpoint),

@@ -627,9 +627,11 @@ fn palette_for(mat: f32, p: vec3<f32>, n: vec3<f32>, extra: f32) -> Palette {
         pal.l = vec3(0.60, 0.74, 1.00);
     } else if (mat < 12.5) {
         // grey limestone at home: warm grey shadow (a blue one read as sky holes)
-        pal.s = vec3(0.27, 0.25, 0.33);
-        pal.m = vec3(0.50, 0.50, 0.54);
-        pal.l = vec3(0.90, 0.87, 0.78);
+        // (warmer and deeper than before, so the face reads as solid rock
+        // through the haze, not as a pale fog bank)
+        pal.s = vec3(0.24, 0.21, 0.30);
+        pal.m = vec3(0.54, 0.49, 0.46);
+        pal.l = vec3(0.88, 0.80, 0.64);
         if (home_w(p.xz) < 1.0) {
             // granite in the mountains: rosy grey, violet shadow; snow on ledges
             var gr: Palette;

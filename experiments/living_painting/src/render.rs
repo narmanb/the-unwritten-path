@@ -52,6 +52,8 @@ pub struct Settings {
     pub near_detail: bool,
     /// 0 none, 1 few, 2 some, 3 lots
     pub cloud_cover: usize,
+    /// the on-screen buttons stay hidden until the top-right corner is tapped
+    pub hide_hud: bool,
 }
 
 pub const CLOUD_NAMES: [&str; 4] = ["none", "few", "some", "lots"];
@@ -61,7 +63,7 @@ pub const ANIM_NAMES: [&str; 5] = ["Wind", "Sky", "Float", "Brush", "Clouds"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], near_detail: true, cloud_cover: 2 }
+        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], near_detail: true, cloud_cover: 2, hide_hud: false }
     }
 }
 

@@ -686,6 +686,16 @@ fn vs_far(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> S
     }
 
     var nrm = terrain_normal(xz);
+    // the home cliff: a ring cell straddles its face, so its mark would sit
+    // at a mid-face height and smear down it; the cliff's own strokes stay on
+    // twice as far (see stroke_body), and the rings wait for them
+    if (hw > 0.0 && nrm.y < 0.8) {
+        let ef2 = g.s.y * 2.0;
+        let w2 = 1.0 - hw * (1.0 - smoothstep(0.72 * ef2, ef2, dist_h));
+        if (smoothstep(u - 0.08, u + 0.08, wgt * w2) < 0.01) {
+            return offscreen();
+        }
+    }
     let tx = terrain_sample(xz);
     let b = biome(xz);
     let lv = lake_level(xz);

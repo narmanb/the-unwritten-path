@@ -286,7 +286,7 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
             let strata = noise3(vec3(p.x * 0.3, p.y * 2.2, p.z * 0.3));
             // vertical cracks and water streaks
             let crack = smoothstep(0.35, 0.7, noise3(vec3(p.x * 0.8, p.y * 0.1, p.z * 0.8)));
-            let rc = shade(MAT_ROCK, p, n, 0.0, strata * 0.16 + m.x * 0.08 - crack * 0.3);
+            let rc = shade(MAT_ROCK, p, n, 0.0, strata * 0.2 + m.x * 0.03 - crack * 0.34);
             c = mix(c, rc, rk);
         }
         // flower meadows read as patches of colour where the marks have faded
@@ -294,8 +294,9 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
         let fl_far = smoothstep(8.0, 30.0, h.t);
         c = mix(c, flower_color(fl.y), fl.x * (0.12 + 0.2 * fl_far) * (1.0 - smoothstep(0.1, 0.3, tx.g)) * smoothstep(-0.2, 0.3, m.x + 0.2) * (1.0 - rk));
         // broken colour: cool violet and warm yellow notes held in the marks
-        c = mix(c, vec3(0.42, 0.36, 0.70), smoothstep(0.35, 0.6, -m.x) * 0.25);
-        c = mix(c, vec3(0.98, 0.84, 0.42), smoothstep(0.4, 0.65, m.x) * 0.2 * (1.0 - smoothstep(0.4, 0.6, edge)));
+        // (not on bare rock: the meadow marks projected on a cliff face swirl)
+        c = mix(c, vec3(0.42, 0.36, 0.70), smoothstep(0.35, 0.6, -m.x) * 0.25 * (1.0 - rk));
+        c = mix(c, vec3(0.98, 0.84, 0.42), smoothstep(0.4, 0.65, m.x) * 0.2 * (1.0 - smoothstep(0.4, 0.6, edge)) * (1.0 - rk));
     } else if (h.mat == MAT_PLAIN) {
         let f = noise3(vec3(p.x * 0.01, 2.0, p.z * 0.03));
         c = shade(MAT_PLAIN, p, vec3(0.0, 1.0, 0.0), 0.0, f * 0.1);

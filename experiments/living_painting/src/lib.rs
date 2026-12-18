@@ -8,6 +8,7 @@ pub mod render;
 pub mod strokes;
 pub mod ui;
 pub mod world;
+pub mod worldmap;
 
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() {

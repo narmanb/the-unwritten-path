@@ -131,7 +131,7 @@ mod headless {
                 for f in 0..frames {
                     let t = time + f as f32 / fps;
                     let pos = a + (b - a) * (f as f32 / (frames.max(2) - 1) as f32);
-                    game.cam.pos = Vec3::new(pos.x, world.terrain.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
+                    game.cam.pos = Vec3::new(pos.x, world.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
                     game.cam.yaw = d.x.atan2(-d.y);
                     game.cam.pitch = opt(args, "--pitch").map(|v| v.parse().unwrap()).unwrap_or(0.05);
                     shoot(&mut game, &settings, t, &format!("f{f:04}"), &mut r);
@@ -145,7 +145,7 @@ mod headless {
                 let ahead = world.path.point(s + 4.0 / len);
                 let d = (ahead - p).normalize();
                 let pos = Vec2::new(p.x + d.y * 1.2, p.y - d.x * 1.2);
-                game.cam.pos = Vec3::new(pos.x, world.terrain.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
+                game.cam.pos = Vec3::new(pos.x, world.height(pos.x, pos.y) + EYE_HEIGHT, pos.y);
                 game.cam.yaw = d.x.atan2(-d.y);
                 game.cam.pitch = -0.08;
                 shoot(&mut game, &settings, t, &format!("f{f:04}"), &mut r);

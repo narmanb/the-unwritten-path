@@ -57,7 +57,7 @@ const PATH_POINTS: [[f32; 2]; 12] = [
     [2.0, -34.0],
     [1.0, -46.0],
     [-3.0, -58.0],
-    [-10.0, -72.0],
+    [-13.0, -70.0],
 ];
 
 // ---------------------------------------------------------------- hashing / noise
@@ -121,7 +121,7 @@ pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn smin(a: f32, b: f32, k: f32) -> f32 {
+pub(crate) fn smin(a: f32, b: f32, k: f32) -> f32 {
     let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
     lerp(b, a, h) - k * h * (1.0 - h)
 }
@@ -196,7 +196,7 @@ pub fn lake_r(x: f32, z: f32) -> f32 {
 
 // ---------------------------------------------------------------- terrain
 
-fn height_base(x: f32, z: f32, detail: bool) -> f32 {
+pub(crate) fn height_base(x: f32, z: f32, detail: bool) -> f32 {
     let r = (x * x + z * z).sqrt();
     let mut h = 1.1 + 1.7 * fbm2(x * 0.021 + 3.1, z * 0.021 - 1.7, 4);
     if detail {
@@ -209,8 +209,9 @@ fn height_base(x: f32, z: f32, detail: bool) -> f32 {
     h += smoothstep(56.0, 94.0, r) * rim_h;
     // a hill under the castle with a flat top for it to stand on
     let dc = Vec2::new(x, z) - CASTLE_XZ;
-    h += 7.5 * (-dc.length_squared() / 420.0).exp();
-    let flat = smoothstep(15.0, 9.0, dc.length());
+    h += 8.0 * (-dc.length_squared() / 1100.0).exp();
+    // a long skirt, so the path can climb to the gate
+    let flat = smoothstep(48.0, 19.0, dc.length());
     if flat > 0.0 {
         h = lerp(h, castle_plateau(), flat);
     }
@@ -223,11 +224,13 @@ fn castle_plateau() -> f32 {
     let dir = Vec2::new(x, z) / r;
     let east = smoothstep(0.25, 0.9, dir.x) * smoothstep(-0.7, 0.2, -dir.y.abs() + 0.55);
     let rim_h = (8.0 + 7.0 * fbm2(dir.x * 2.3 + 5.0, dir.y * 2.3 - 3.0, 3)) * (1.0 - 1.15 * east);
-    1.1 + 1.7 * fbm2(x * 0.021 + 3.1, z * 0.021 - 1.7, 4) + smoothstep(56.0, 94.0, r) * rim_h + 7.5
+    1.1 + 1.7 * fbm2(x * 0.021 + 3.1, z * 0.021 - 1.7, 4) + smoothstep(56.0, 94.0, r) * rim_h + 8.0
 }
 
 pub fn terrain_height_raw(path: &PathLine, x: f32, z: f32) -> (f32, f32, Vec2) {
-    let mut h = height_base(x, z, true) + cliff_add(x, z);
+    // the same ground the wider world uses (inside the home square it is
+    // height_base + cliff), plus the path and the lake
+    let mut h = crate::worldmap::ground_height(x, z);
     let (pd, tan, _) = path.query(Vec2::new(x, z));
     let w = smoothstep(2.9, 1.1, pd);
     if w > 0.0 {
@@ -259,50 +262,8 @@ impl Terrain {
     pub fn slope_bound(&self, radius: f32) -> Vec<f32> {
         let n = HM_RES;
         let cell = 2.0 * WORLD_HALF / (n - 1) as f32;
-        let mut s = vec![0.0f32; n * n];
-        for j in 0..n {
-            for i in 0..n {
-                let h = self.heights[j * n + i];
-                let mut m = 0.0f32;
-                if i + 1 < n {
-                    m = m.max((self.heights[j * n + i + 1] - h).abs());
-                }
-                if i > 0 {
-                    m = m.max((self.heights[j * n + i - 1] - h).abs());
-                }
-                if j + 1 < n {
-                    m = m.max((self.heights[(j + 1) * n + i] - h).abs());
-                }
-                if j > 0 {
-                    m = m.max((self.heights[(j - 1) * n + i] - h).abs());
-                }
-                s[j * n + i] = m / cell * std::f32::consts::SQRT_2;
-            }
-        }
-        // separable max filter (a square of side 2r contains the disc)
-        let r = (radius / cell).ceil() as isize;
-        let mut tmp = vec![0.0f32; n * n];
-        for j in 0..n {
-            for i in 0..n {
-                let mut m = 0.0f32;
-                for k in -r..=r {
-                    let ii = (i as isize + k).clamp(0, n as isize - 1) as usize;
-                    m = m.max(s[j * n + ii]);
-                }
-                tmp[j * n + i] = m;
-            }
-        }
-        for j in 0..n {
-            for i in 0..n {
-                let mut m = 0.0f32;
-                for k in -r..=r {
-                    let jj = (j as isize + k).clamp(0, n as isize - 1) as usize;
-                    m = m.max(tmp[jj * n + i]);
-                }
-                s[j * n + i] = m;
-            }
-        }
-        s
+        let s = crate::worldmap::raw_slopes(&self.heights, n, cell);
+        crate::worldmap::max_filter(&s, n, (radius / cell).ceil() as usize)
     }
 
     pub fn generate(path: &PathLine) -> Self {
@@ -565,25 +526,95 @@ fn sd_cone_y(q: Vec3, r: f32, y0: f32, y1: f32) -> f32 {
     side.max(lo - q.y).max(q.y - hi)
 }
 
+fn sd_rect(p: Vec2, b: Vec2) -> f32 {
+    let d = p.abs() - b;
+    d.max(Vec2::ZERO).length() + d.x.max(d.y).min(0.0)
+}
+
+/// distance into the gap between merlons (negative inside a gap); `s` runs
+/// along the parapet, gaps of 0.72 m every `period` m
+fn crenel(s: f32, period: f32) -> f32 {
+    let u = s / period;
+    (u - u.floor() - 0.5).abs() * period - 0.36
+}
+
+/// a round tower from below ground to `top`, with a crenellated, hollow parapet
+fn crenel_tower(q: Vec3, r: f32, top: f32) -> f32 {
+    let body = sd_cyl_y(q, r, -3.0, top + 1.2);
+    let a = q.z.atan2(q.x) / std::f32::consts::TAU * 10.0;
+    let notch = (top - q.y).max(((a - a.floor() - 0.5).abs() - 0.21) * std::f32::consts::TAU * r / 10.0);
+    let hollow = sd_cyl_y(q, r - 0.7, top, top + 3.0);
+    body.max(-notch).max(-hollow)
+}
+
+/// Parts of the castle (relative to its centre on the plateau), shared by the
+/// walls, the strokes and collision. Mirrored in common.wgsl castle_sdf.
+/// Curtain wall 25.6 x 21.6 m around a courtyard, four corner towers, a
+/// gatehouse facing the path (+z), a keep against the north wall with the old
+/// leaning tower and a stair turret, and a hall with a pitched roof.
+pub fn castle_parts(q: Vec3) -> (f32, f32, f32) {
+    let qxz = Vec2::new(q.x, q.z);
+    // curtain wall with a crenellated parapet
+    let ring = sd_rect(qxz, Vec2::new(12.8, 10.8)).max(-sd_rect(qxz, Vec2::new(11.2, 9.2)));
+    let along = if q.z.abs() - 10.0 > q.x.abs() - 12.0 { q.x } else { q.z };
+    let mut walls = ring.max(q.y - 8.2).max(-3.0 - q.y).max(-(7.0 - q.y).max(crenel(along, 1.6)));
+    // gatehouse block between two flanking towers, crenellated
+    let block = sd_box(q - Vec3::new(0.0, 3.2, 10.4), Vec3::new(3.4, 6.2, 1.8)).max(-(8.4 - q.y).max(crenel(q.x, 1.6)));
+    walls = walls.min(block);
+    // corner towers: crenellated to the south, conical roofs to the north
+    let tq = Vec3::new(q.x.abs() - 12.0, q.y, q.z.abs() - 10.0);
+    let mut towers;
+    let mut roofs;
+    if q.z > 0.0 {
+        towers = crenel_tower(tq, 2.6, 11.0);
+        roofs = 1e9;
+    } else {
+        towers = sd_cyl_y(tq, 2.6, -3.0, 11.0);
+        roofs = sd_cone_y(tq, 3.1, 10.8, 15.8);
+    }
+    // gate towers
+    let gq = Vec3::new(q.x.abs() - 3.6, q.y, q.z - 11.0);
+    towers = towers.min(crenel_tower(gq, 2.0, 10.0));
+    // keep, crenellated and hollow on top
+    let kq = q - Vec3::new(1.0, 0.0, -5.4);
+    let k_along = if kq.z.abs() - 3.8 > kq.x.abs() - 5.0 { kq.x } else { kq.z };
+    let keep = sd_box(kq - Vec3::new(0.0, 2.1, 0.0), Vec3::new(5.0, 8.1, 3.8))
+        .max(-(9.0 - kq.y).max(crenel(k_along, 1.5)))
+        .max(-sd_box(kq - Vec3::new(0.0, 11.0, 0.0), Vec3::new(4.3, 2.0, 3.1)));
+    walls = walls.min(keep);
+    // the old leaning tower rises from the keep
+    let mut lt = q - Vec3::new(4.5, 0.0, -3.0);
+    lt.x -= 0.0065 * lt.y.max(0.0) * lt.y.max(0.0);
+    towers = towers.min(sd_cyl_y(lt, 1.3, -3.0, 22.0) * 0.8);
+    roofs = roofs.min(sd_cone_y(lt, 1.8, 21.8, 26.5) * 0.8);
+    // stair turret on the keep's far corner
+    let st = q - Vec3::new(-3.6, 0.0, -8.4);
+    towers = towers.min(sd_cyl_y(st, 1.1, -3.0, 12.5));
+    roofs = roofs.min(sd_cone_y(st, 1.5, 12.3, 15.6));
+    // hall along the west wall, pitched roof
+    let hq = q - Vec3::new(-8.7, 0.0, 0.8);
+    walls = walls.min(sd_box(hq - Vec3::new(0.0, 1.0, 0.0), Vec3::new(2.5, 4.0, 5.4)));
+    let ry = hq.y - 5.0;
+    roofs = roofs.min((hq.x.abs() * 0.77 + ry * 0.64 - 2.9 * 0.77).max(-ry).max(hq.z.abs() - 5.8));
+    // a well in the courtyard
+    let wq = q - Vec3::new(5.0, 0.0, 4.5);
+    walls = walls.min(sd_cyl_y(wq, 0.85, -1.0, 0.95).max(-sd_cyl_y(wq, 0.55, -0.5, 2.0)));
+    // the gate passage: a round-headed arch through the gatehouse
+    let pass = sd_rect(Vec2::new(q.x, q.y + 0.4), Vec2::new(1.6, 3.6))
+        .min(Vec2::new(q.x, q.y - 3.2).length() - 1.6)
+        .max((q.z - 10.6).abs() - 3.0);
+    walls = walls.max(-pass);
+    towers = towers.max(-pass);
+    (walls, towers, roofs)
+}
+
 pub fn castle_sdf(l: &Landmarks, p: Vec3) -> (f32, f32) {
-    let q = p - l.castle_c;
-    let keep = sd_box(q - Vec3::new(0.0, 3.6, 0.0), Vec3::new(5.0, 3.6, 4.0));
-    let ta = q - Vec3::new(-5.5, 0.0, -2.5);
-    let tower_a = sd_cyl_y(ta, 1.7, 0.0, 13.0);
-    let roof_a = sd_cone_y(ta, 2.3, 12.8, 17.5);
-    let mut tb = q - Vec3::new(4.5, 0.0, 1.5);
-    tb.x -= 0.0065 * tb.y * tb.y;
-    let tower_b = sd_cyl_y(tb, 1.3, 0.0, 22.0) * 0.8;
-    let roof_b = sd_cone_y(tb, 1.8, 21.8, 26.5) * 0.8;
-    let tc = q - Vec3::new(-1.0, 0.0, 4.2);
-    let tower_c = sd_cyl_y(tc, 1.1, 0.0, 10.5);
-    let roof_c = sd_cone_y(tc, 1.5, 10.3, 13.5);
-    let walls = keep.min(tower_a).min(tower_b).min(tower_c);
-    let roofs = roof_a.min(roof_b).min(roof_c);
-    if roofs < walls {
+    let (walls, towers, roofs) = castle_parts(p - l.castle_c);
+    let w = walls.min(towers);
+    if roofs < w {
         (roofs, MAT_ROOF)
     } else {
-        (walls, MAT_CASTLE)
+        (w, MAT_CASTLE)
     }
 }
 
@@ -776,8 +807,10 @@ pub fn mono_bound(l: &Landmarks) -> (Vec3, f32) {
     (l.mono_c + Vec3::new(2.5, 11.0, 0.0), 14.0)
 }
 pub fn castle_bound(l: &Landmarks) -> (Vec3, f32) {
-    (l.castle_c + Vec3::new(2.0, 12.0, 0.0), 17.5)
+    (l.castle_c + Vec3::new(0.0, 9.0, 0.0), 24.5)
 }
+/// half extents of a box around the castle (centred like castle_bound)
+pub const CASTLE_EXT: Vec3 = Vec3::new(15.4, 18.0, 14.2);
 pub fn island_bound() -> (Vec3, f32) {
     (ISLAND + Vec3::new(0.0, -3.5, 0.0), 10.5)
 }
@@ -791,6 +824,8 @@ pub struct World {
     pub marks: Landmarks,
     pub bushes: Vec<Bush>,
     pub boulders: Vec<Boulder>,
+    /// the wider world around the home valley
+    pub map: crate::worldmap::WorldMap,
 }
 
 impl World {
@@ -801,7 +836,34 @@ impl World {
         let marks = Landmarks::new(&terrain);
         let boulders = make_boulders(&terrain, &trees);
         let bushes = make_bushes(&terrain, &trees, &marks, &boulders);
-        Self { path, terrain, trees, marks, bushes, boulders }
+        let map = crate::worldmap::WorldMap::generate(&terrain);
+        Self { path, terrain, trees, marks, bushes, boulders, map }
+    }
+
+    /// Ground height anywhere: the home map in the middle, the world map
+    /// outside, blended at the home edge exactly as the shaders do.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let w = crate::worldmap::home_w(x, z);
+        if w >= 1.0 {
+            return self.terrain.height(x, z);
+        }
+        let wh = self.map.height(x, z);
+        if w <= 0.0 {
+            return wh;
+        }
+        lerp(wh, self.terrain.height(x, z), w)
+    }
+
+    pub fn normal(&self, x: f32, z: f32) -> Vec3 {
+        let w = crate::worldmap::home_w(x, z);
+        if w >= 1.0 {
+            return self.terrain.normal(x, z);
+        }
+        let wn = self.map.normal(x, z);
+        if w <= 0.0 {
+            return wn;
+        }
+        wn.lerp(self.terrain.normal(x, z), w).normalize()
     }
 
     /// Union of all solid objects (not terrain): (distance, material)
@@ -873,8 +935,8 @@ impl World {
             }
             // cliffs and very steep ground can't be walked up
             let e = 0.3;
-            let gx = (self.terrain.height(p.x + e, p.z) - self.terrain.height(p.x - e, p.z)) / (2.0 * e);
-            let gz = (self.terrain.height(p.x, p.z + e) - self.terrain.height(p.x, p.z - e)) / (2.0 * e);
+            let gx = (self.height(p.x + e, p.z) - self.height(p.x - e, p.z)) / (2.0 * e);
+            let gz = (self.height(p.x, p.z + e) - self.height(p.x, p.z - e)) / (2.0 * e);
             let grad = Vec2::new(gx, gz);
             if grad.length() > 1.4 {
                 let down = -grad.normalize();
@@ -889,13 +951,34 @@ impl World {
                 p.x += push.x;
                 p.z += push.y;
             }
+            // the world's lakes: wade in a little, no further
+            let q = Vec2::new(p.x, p.z);
+            for l in crate::worldmap::lakes() {
+                let d = q - l.c;
+                if d.length() < l.reach() && self.height(p.x, p.z) < l.level - 0.35 {
+                    let push = d.normalize_or_zero() * 0.12;
+                    p.x += push.x;
+                    p.z += push.y;
+                }
+            }
+            // tree trunks and frailejones out in the world
+            let q = Vec2::new(p.x, p.z);
+            let mut shove = Vec2::ZERO;
+            self.map.flora_near(q, 4.0, |f| {
+                let d = q - Vec2::new(f.pos.x, f.pos.z);
+                let min = f.trunk_r + radius;
+                let len = d.length();
+                if len < min && len > 1e-4 {
+                    shove += d / len * (min - len);
+                }
+            });
+            p.x += shove.x;
+            p.z += shove.y;
         }
-        let r = Vec2::new(p.x, p.z);
-        if r.length() > 84.0 {
-            let c = r.normalize() * 84.0;
-            p.x = c.x;
-            p.z = c.y;
-        }
+        // the edge of the world (behind the ring of mountains anyway)
+        let lim = crate::worldmap::EXT_HALF - 120.0;
+        p.x = p.x.clamp(-lim, lim);
+        p.z = p.z.clamp(-lim, lim);
         p
     }
 }

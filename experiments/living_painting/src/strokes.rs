@@ -378,22 +378,25 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
     struct Obj<'a> {
         f: Box<dyn Fn(Vec3) -> f32 + 'a>,
         bound: (Vec3, f32),
+        /// half extents of the box searched for surface (default: the sphere's cube)
+        ext: Option<Vec3>,
         id: i32,
     }
     let objs = [
-        Obj { f: Box::new(|p| arch_sdf(l, p)), bound: arch_bound(l), id: 0 },
-        Obj { f: Box::new(|p| monolith_sdf(l, p) / 0.6), bound: mono_bound(l), id: 1 },
-        Obj { f: Box::new(|p| castle_sdf(l, p).0), bound: castle_bound(l), id: 2 },
-        Obj { f: Box::new(island_sdf), bound: island_bound(), id: 3 },
+        Obj { f: Box::new(|p| arch_sdf(l, p)), bound: arch_bound(l), ext: None, id: 0 },
+        Obj { f: Box::new(|p| monolith_sdf(l, p) / 0.6), bound: mono_bound(l), ext: None, id: 1 },
+        Obj { f: Box::new(|p| castle_sdf(l, p).0), bound: castle_bound(l), ext: Some(CASTLE_EXT), id: 2 },
+        Obj { f: Box::new(island_sdf), bound: island_bound(), ext: None, id: 3 },
     ];
     for o in objs.iter() {
         for (spacing, lmin, lmax, layer) in [(0.85, 1.1, 1.7, LAYER_COARSE), (0.42, 0.5, 0.8, LAYER_FINE)] {
             let (c, r) = o.bound;
-            let n = (2.0 * r / spacing) as i32;
-            for k in 0..n {
-                for j in 0..n {
-                    for i in 0..n {
-                        let cell = c - Vec3::splat(r) + Vec3::new(i as f32 + 0.5, j as f32 + 0.5, k as f32 + 0.5) * spacing;
+            let e = o.ext.unwrap_or(Vec3::splat(r));
+            let n = (2.0 * e / spacing).as_ivec3();
+            for k in 0..n.z {
+                for j in 0..n.y {
+                    for i in 0..n.x {
+                        let cell = c - e + Vec3::new(i as f32 + 0.5, j as f32 + 0.5, k as f32 + 0.5) * spacing;
                         let d = (o.f)(cell);
                         if d.abs() > spacing * 0.75 {
                             continue;
@@ -420,12 +423,13 @@ fn landmark_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
                             }
                             2 => {
                                 let (_, m) = castle_sdf(l, p);
+                                let (_, towers, _) = castle_parts(p - l.castle_c);
                                 let d = if m == MAT_ROOF || nrm.y.abs() > 0.6 {
                                     let down = -Vec3::Y - nrm * (-nrm.y);
                                     down.normalize_or_zero()
-                                } else if (p - l.castle_c).y < 7.0 && (p - l.castle_c).x.abs() < 5.2 && (p - l.castle_c).z.abs() < 4.2 {
-                                    // keep walls: horizontal courses
-                                    tangent_in_plane(nrm, 0.0)
+                                } else if towers > 0.3 {
+                                    // walls, keep and hall: horizontal courses
+                                    Vec3::Y.cross(nrm).normalize_or_zero()
                                 } else {
                                     let d = Vec3::Y - nrm * nrm.y;
                                     d.normalize_or_zero()

@@ -60,7 +60,8 @@ fn offscreen() -> SOut {
     return o;
 }
 
-fn stroke_body(vi: u32, s: SIn) -> SOut {
+// kind: 0 prebuilt (home valley), 1 near detail, 2 world rings, 3 flora, 4 clouds
+fn stroke_body(vi: u32, s: SIn, kind: u32) -> SOut {
     let corner = vec2(f32(vi & 1u), f32(vi >> 1u) * 2.0 - 1.0);
     let time = g.cam_pos.w;
     let wt = g.anim.x;   // wind clock (speed follows the Wind setting)
@@ -124,7 +125,7 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
         let ph = fract(seed * 7.3 + time * 0.09 * motion);
         p += dir * (ph - 0.5) * 1.4;
         life = smoothstep(0.0, 0.25, ph) * smoothstep(1.0, 0.75, ph);
-    } else if (mat == MAT_FOLIAGE || mat == MAT_BARK) {
+    } else if ((mat == MAT_FOLIAGE || mat == MAT_BARK) && kind == 0u) {
         let wind = g.sun.w * motion;
         let sway = s.d.w * s.d.w;
         let phase = dot(p.xz, vec2(0.11, 0.07));
@@ -218,12 +219,20 @@ fn stroke_body(vi: u32, s: SIn) -> SOut {
     let is_terrain = mat < 2.5 || mat == MAT_FLOWER || (mat == MAT_ROCK && obj < 0.0);
     let fade_mul = select(2.2, 1.0, is_terrain || mat == MAT_WATER);
     if (layer < 1.5) {
-        if (lay < 0.5) {
-            let e = g.s.y * fade_mul;
-            alpha *= 1.0 - smoothstep(e * 0.72, e, dist);
-        } else {
-            let e = g.s.z * fade_mul;
-            alpha *= 1.0 - smoothstep(e * 0.62, e, dist);
+        if (kind == 0u) {
+            // prebuilt strokes: per-layer distance fades (the world rings
+            // take over beyond them), and they give way to the world map at
+            // the edge of the home valley
+            if (lay < 0.5) {
+                let e = g.s.y * fade_mul;
+                alpha *= 1.0 - smoothstep(e * 0.72, e, dist);
+            } else {
+                let e = g.s.z * fade_mul;
+                alpha *= 1.0 - smoothstep(e * 0.62, e, dist);
+            }
+            if (is_terrain || mat == MAT_WATER) {
+                alpha *= home_w(p.xz);
+            }
         }
         alpha *= smoothstep(0.3, 1.0, view_depth);
     }
@@ -365,7 +374,7 @@ fn fs_stroke(i: SOut) -> @location(0) vec4<f32> {
 
 @vertex
 fn vs_stroke(@builtin(vertex_index) vi: u32, s: SIn) -> SOut {
-    return stroke_body(vi, s);
+    return stroke_body(vi, s, 0u);
 }
 
 // ---------------------------------------------------------------- near detail
@@ -407,7 +416,7 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     }
     let tx = terrain_sample(xz);
     let hgt = tx.r;
-    if (hgt < WATER_Y + 0.03) {
+    if ((home_w(xz) > 0.5 && hgt < WATER_Y + 0.03) || hgt < lake_level(xz) + 0.03) {
         return offscreen();
     }
     let nrm = terrain_normal(xz);
@@ -419,8 +428,8 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     var ratio: f32;
     var mat = MAT_GRASS;
     var mask: f32;
-    let fl = flower_field(xz);
-    let rk = rockiness(vec3(xz.x, hgt, xz.y), nrm);
+    let fl = flower_field(xz) * vec2(flower_room(vec3(xz.x, hgt, xz.y), nrm), 1.0);
+    let rk = max(rockiness(vec3(xz.x, hgt, xz.y), nrm), alpine_rock(vec3(xz.x, hgt, xz.y), nrm) * (1.0 - home_w(xz)));
     if (rk > 0.5 && !on_path) {
         // bare rock: marks along the strata
         let along = normalize(cross(vec3(0.0, 1.0, 0.0), nrm) + vec3(1e-4, 0.0, 0.0));
@@ -472,7 +481,7 @@ fn vs_near(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     s.b = vec4(dir, ratio);
     s.c = vec4(nrm, seed);
     s.d = vec4(mat, 1.0, mask, select(tx.b, fl.y + 0.1 + 0.8 * r1, mat == MAT_FLOWER));
-    var o = stroke_body(vi, s);
+    var o = stroke_body(vi, s, 1u);
     o.alpha *= 1.0 - smoothstep(rad * 0.6, rad, dc);
     return o;
 }
@@ -493,7 +502,8 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let layer = ii / (CLOUD_N * CLOUD_N);
     let cell = ii % (CLOUD_N * CLOUD_N);
     let cs = select(22.0, 34.0, layer == 1u);
-    let hgt = select(CLOUD_H0, CLOUD_H1, layer == 1u);
+    // the layers keep their height above the viewer (see sky_with_clouds)
+    let hgt = g.cam_pos.y + select(CLOUD_H0, CLOUD_H1, layer == 1u);
     let off = cloud_offset(layer);
     let cc = g.cam_pos.xz - off;
     let base = vec2<i32>(floor(cc / cs)) - vec2(i32(CLOUD_N / 2u));
@@ -534,7 +544,7 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     s.b = vec4(t2, mix(select(0.62, 0.36, layer == 1u), 0.72, oh) * mix(0.8, 1.2, r0));
     s.c = vec4(dens, lit, f32(layer), fract(r3 * 7.13 + r5));
     s.d = vec4(MAT_CLOUD, 2.0, select(0.0, 4.0, r4 < mix(0.6, 1.0, oh)), 0.0);
-    var o = stroke_body(vi, s);
+    var o = stroke_body(vi, s, 4u);
     o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.04, 0.3, dens) * (1.0 - 0.8 * oh);
     return o;
 }
@@ -548,4 +558,368 @@ fn fs_coverage(i: SOut) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4(0.09, 0.05, 0.02, 1.0);
+}
+
+// ---------------------------------------------------------------- the wider world
+// Ground strokes for the whole world, made on the GPU on nested grids around
+// the camera. Each level doubles the cell size and covers twice the distance,
+// so marks keep a steady size on screen out to the horizon; every mark is
+// hashed from its world cell, so it stays put as the camera moves. Levels hand
+// over to each other mark by mark (each has its own threshold) across a band.
+// Drawn far level first; inside a level, outer rings first (back to front).
+const RING_LEVELS: u32 = 8u;
+
+// The i-th cell of a 2K x 2K grid, counted from the outermost square ring in.
+fn ring_cell(i: u32, kk: u32) -> vec2<i32> {
+    let K = i32(kk);
+    let ii = i32(i);
+    var k = i32(ceil(sqrt(f32(K * K) - f32(i) * 0.25))) - 1;
+    if (ii >= 4 * K * K - 4 * k * k) {
+        k -= 1;
+    }
+    if (ii < 4 * K * K - 4 * (k + 1) * (k + 1)) {
+        k += 1;
+    }
+    let j = ii - (4 * K * K - 4 * (k + 1) * (k + 1));
+    let side = j / (2 * k + 1);
+    let t = j % (2 * k + 1);
+    switch side {
+        case 0: { return vec2(-k - 1 + t, -k - 1); }
+        case 1: { return vec2(k, -k - 1 + t); }
+        case 2: { return vec2(k - t, k); }
+        default: { return vec2(-k - 1, k - t); }
+    }
+}
+
+fn aspen_gold(xz: vec2<f32>) -> f32 {
+    // whole groves turn together
+    return select(0.2, 0.7, noise3(vec3(xz.x / 150.0, 8.0, xz.y / 150.0)) > 0.28);
+}
+
+@vertex
+fn vs_far(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SOut {
+    let level = ii >> 20u;
+    let i = ii & 0xFFFFFu;
+    let K = u32(g.ring.x) / 2u;
+    let c = g.ring.y * f32(1u << level);
+    let H = f32(K) * c;
+    let base = vec2<i32>(floor(g.cam_pos.xz / c));
+    let ci = base + ring_cell(i, K);
+    let h0 = hash3i(ci.x, ci.y, 6151 + i32(level) * 7919);
+    let r0 = hash_f(h0);
+    let r1 = hash_f(pcg(h0 + 1u));
+    let r2 = hash_f(pcg(h0 + 2u));
+    let r3 = hash_f(pcg(h0 + 3u));
+    let r4 = hash_f(pcg(h0 + 4u));
+    let r5 = hash_f(pcg(h0 + 5u));
+    let r6 = hash_f(pcg(h0 + 6u));
+    let xz = (vec2<f32>(ci) + vec2(0.1 + 0.8 * r0, 0.1 + 0.8 * r1)) * c;
+    if (max(abs(xz.x), abs(xz.y)) > EXT_HALF - 2.0) {
+        return offscreen();
+    }
+    let rel = xz - g.cam_pos.xz;
+    let e = max(abs(rel.x), abs(rel.y));
+    let dist_h = length(rel);
+    var wgt = 1.0;
+    if (level > 0u) {
+        wgt = smoothstep(0.4 * H, 0.48 * H, e);
+    }
+    if (level + 1u < RING_LEVELS) {
+        wgt *= 1.0 - smoothstep(0.8 * H, 0.96 * H, e);
+    }
+    // the prebuilt strokes paint the near home valley
+    let hw = home_w(xz);
+    if (hw > 0.0) {
+        let ef = g.s.y;
+        wgt *= 1.0 - hw * (1.0 - smoothstep(0.72 * ef, ef, dist_h));
+    }
+    // near the camera the near-detail marks take over
+    if (g.anim.w > 0.0) {
+        wgt *= smoothstep(0.55 * g.anim.w, 0.95 * g.anim.w, dist_h);
+    }
+    let u = 0.08 + 0.84 * r6;
+    let keep = smoothstep(u - 0.08, u + 0.08, wgt);
+    if (keep < 0.01) {
+        return offscreen();
+    }
+    // cull outside the view before the heavier work
+    let hgt = terrain_h(xz);
+    var p = vec3(xz.x, hgt, xz.y);
+    let clip0 = g.view_proj * vec4(p, 1.0);
+    if (clip0.w < 0.05) {
+        return offscreen();
+    }
+    let marg = 1.0 + 3.0 * c / (g.cam_right.w * clip0.w) + 0.05;
+    if (abs(clip0.x / clip0.w) > marg || abs(clip0.y / clip0.w) > marg + 0.25) {
+        return offscreen();
+    }
+
+    var nrm = terrain_normal(xz);
+    let tx = terrain_sample(xz);
+    let b = biome(xz);
+    let lv = lake_level(xz);
+    let seed = fract(r5 * 0.999 + 0.0005);
+    var len = c * mix(1.7, 2.6, r3);
+    var dir: vec3<f32>;
+    var ratio: f32;
+    var mask: f32;
+    var mat = MAT_GRASS;
+    var extra = tx.b;
+    var dark = 0.0;
+    if (lv > hgt + 0.05 || (hw > 0.5 && hgt < WATER_Y - 0.05)) {
+        // lake: level marks along the drift of the water
+        let level_y = select(lv, WATER_Y, hw > 0.5 && hgt < WATER_Y - 0.05);
+        mat = MAT_WATER;
+        p = vec3(xz.x, level_y, xz.y);
+        nrm = vec3(0.0, 1.0, 0.0);
+        let a = 0.3 + (r4 - 0.5) * 0.3;
+        dir = vec3(cos(a), 0.0, sin(a));
+        ratio = mix(0.2, 0.3, r0);
+        mask = select(MASK_DRY_F, 0.0, r2 < 0.6);
+        extra = level_y - hgt;
+    } else {
+        let pw = vec3(xz.x, hgt, xz.y);
+        let rk = max(rockiness(pw, nrm), alpine_rock(pw, nrm) * (1.0 - hw)) * (1.0 - smoothstep(0.3, 0.6, tx.g));
+        let canopy = b.r + b.g;
+        // steep faces have more surface per cell: somewhat bigger marks (the
+        // underpainting fills the rest; huge marks smear mountains into fog)
+        let steep = min(sqrt(1.0 / max(nrm.y, 0.35)), 1.35);
+        let fl = flower_field(xz) * vec2(flower_room(pw, nrm), 1.0);
+        if (rk > 0.5 + 0.2 * (r2 - 0.5)) {
+            let along = normalize(cross(vec3(0.0, 1.0, 0.0), nrm) + vec3(1e-4, 0.0, 0.0));
+            let downhill = normalize(vec3(0.0, -1.0, 0.0) + nrm * nrm.y + vec3(0.0, 1e-4, 0.0));
+            let a = (r2 - 0.5) * 0.5;
+            dir = normalize(along * cos(a) + downhill * sin(a));
+            ratio = mix(0.3, 0.4, r0) * steep;
+            len *= steep * 0.8;
+            mat = MAT_ROCK;
+            mask = select(select(0.0, 3.0, r5 < 0.75), MASK_DRY_F, r5 < 0.45);
+            p = pw + nrm * 0.05;
+        } else if (canopy > 0.25 && level >= 3u && dist_h > 330.0 && r5 < canopy * 1.2) {
+            // distant forest: dabs at the treetops (nearer, single trees are drawn)
+            mat = MAT_FOLIAGE;
+            let is_aspen = b.g > b.r;
+            extra = select(10.0, 11.0 + aspen_gold(xz), is_aspen);
+            p = pw + vec3(0.0, select(9.0, 7.0, is_aspen) * (0.55 + 0.6 * r2), 0.0);
+            let lean = tangent_in_plane(vec3(0.0, 1.0, 0.0), r4 * 6.28);
+            dir = normalize(vec3(0.0, 1.0, 0.0) + lean * 0.35);
+            nrm = normalize(vec3(-rel.x, 0.0, -rel.y) / max(dist_h, 1.0) + vec3(0.0, 0.8, 0.0) + lean * 0.4);
+            ratio = mix(0.45, 0.6, r0);
+            mask = select(3.0, 4.0, r3 < 0.5);
+            dark = select(0.0, 1.0, r1 < 0.3);
+            len = c * mix(1.4, 2.1, r3);
+        } else if (level == 0u && fl.x > 0.0 && nrm.y > 0.85 && r4 > 1.0 - fl.x * 0.3) {
+            // wildflowers in the alpine meadows
+            len = c * mix(0.5, 0.8, r3);
+            dir = tangent_in_plane(nrm, r2 * 6.28);
+            ratio = mix(0.75, 0.95, r0);
+            mat = MAT_FLOWER;
+            mask = 4.0;
+            p = pw + vec3(0.0, 0.2, 0.0);
+            extra = fl.y + 0.1 + 0.8 * r1;
+        } else if (level <= 1u && r4 < 0.3 && snow_w(pw, nrm) < 0.3) {
+            // a standing tuft
+            let lean = tangent_in_plane(nrm, r2 * 6.28);
+            dir = normalize(vec3(0.0, 1.0, 0.0) + lean * mix(0.15, 0.5, r1));
+            ratio = mix(0.2, 0.28, r0);
+            mask = select(MASK_DRY_F, MASK_TAPER_F, r5 < 0.6);
+            len *= 0.7;
+            p = pw + vec3(0.0, len * 0.35, 0.0);
+        } else {
+            let contour = atan2(nrm.x, -nrm.z);
+            let wander = noise3(vec3(xz.x * 0.035, 1.0, xz.y * 0.035)) * PI;
+            let slope = smoothstep(0.02, 0.25, 1.0 - nrm.y);
+            var angle = mix(wander, contour, slope) + (r4 - 0.5) * 0.7;
+            if (tx.g > 0.25) {
+                angle = tx.a + (r4 - 0.5) * 0.36;
+            }
+            dir = tangent_in_plane(nrm, angle);
+            ratio = mix(0.28, 0.4, r0) * steep;
+            len *= steep;
+            mask = select(select(3.0, MASK_TAPER_F, r5 < 0.75), MASK_DRY_F, r5 < 0.4);
+            p = pw + nrm * 0.03;
+            if (tx.g > 0.5) {
+                mat = MAT_PATH;
+            }
+        }
+    }
+    var s: SIn;
+    s.a = vec4(p, len);
+    s.b = vec4(dir, ratio);
+    s.c = vec4(nrm, seed + dark);
+    s.d = vec4(mat, select(1.0, 0.0, level >= 2u), mask, extra);
+    var o = stroke_body(vi, s, 2u);
+    o.alpha *= keep;
+    return o;
+}
+
+// ---------------------------------------------------------------- flora
+// Conifers, aspens and frailejones out in the world. The CPU places them (and
+// collides with their trunks); each instance here is one plant, and its marks
+// are generated from its seed. Marks per plant fall off smoothly with distance
+// and grow to keep the plant covered, so there is no level-of-detail pop.
+struct FIn {
+    @location(0) a: vec4<f32>,  // base xyz, height
+    @location(1) b: vec4<f32>,  // kind (0 conifer, 1 aspen, 2 frailejón), seed, unused, unused
+};
+
+@vertex
+fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
+    // a triangle list, six vertices per mark (a strip would join the cards)
+    let k = vi / 6u;
+    let c6 = vi % 6u;
+    let corner = select(select(c6, 2u, c6 == 3u), select(1u, 3u, c6 == 5u), c6 >= 4u);
+    let base = f.a.xyz;
+    let H = f.a.w;
+    let kind = f.b.x;
+    let to_c = g.cam_pos.xyz - base;
+    let dist = length(to_c);
+    let sref = select(select(200.0, 170.0, kind > 0.5), 48.0, kind > 1.5) * g.ring.z;
+    let d0 = select(30.0, 14.0, kind > 1.5);
+    let st = max(sref * pow(d0 / max(dist, d0), 1.4), select(8.0, 5.0, kind > 1.5));
+    let fk = f32(k);
+    if (fk >= st) {
+        return offscreen();
+    }
+    let grow = sqrt(sref / st);
+    let hk = pcg(u32(f.b.y * 16777216.0) ^ pcg(k + 101u));
+    let r0 = hash_f(hk);
+    let r1 = hash_f(pcg(hk + 1u));
+    let r2 = hash_f(pcg(hk + 2u));
+    let r3 = hash_f(pcg(hk + 3u));
+    let r4 = hash_f(pcg(hk + 4u));
+    let r5 = hash_f(pcg(hk + 5u));
+    let cam_ang = atan2(to_c.z, to_c.x);
+    // sway with the wind, more toward the top
+    let wd = normalize(vec3(0.8, 0.0, 0.6));
+    let wind = min(g.sun.w, 3.0) * g.q.z;
+    let ph = dot(base.xz, vec2(0.11, 0.07));
+    let gust = 0.5 + 0.5 * sin(g.anim.x * 0.7 - ph * 1.3);
+    let sway = wd * wind * H * 0.012 * (0.4 + 0.6 * gust) * (sin(g.anim.x * 1.4 - ph) * 0.6 + 0.4);
+
+    var pl: vec3<f32>;
+    var nrm: vec3<f32>;
+    var dir: vec3<f32>;
+    var len: f32;
+    var ratio: f32;
+    var mask: f32;
+    var mat = MAT_FOLIAGE;
+    var extra: f32;
+    var dark = 0.0;
+    if (kind < 0.5) {
+        // spruce / fir: a narrow spire of drooping tiers
+        let ntr = max(2.0, st * 0.07);
+        if (fk < ntr) {
+            let th = cam_ang + (r2 - 0.5) * 2.0;
+            let tr = 0.2 * H / 14.0;
+            pl = vec3(cos(th) * tr, r0 * 0.2 * H, sin(th) * tr);
+            nrm = vec3(cos(th), 0.0, sin(th));
+            dir = vec3(0.0, 1.0, 0.0);
+            len = (0.6 + 0.5 * r3) * min(grow, 2.5);
+            ratio = 0.32;
+            mask = MASK_DRY_F;
+            mat = MAT_BARK;
+            extra = 10.0;
+        } else {
+            let t = 0.14 + 0.86 * (1.0 - sqrt(r0));
+            let taper = pow(1.0 - (t - 0.14) / 0.86, 0.95);
+            let tiers = 1.0 + 0.16 * sin(t * H * 1.25 + f.b.y * 40.0);
+            let R = H * 0.2 * taper * tiers * (0.75 + 0.3 * r1) + 0.12;
+            let th = cam_ang + (r2 - 0.5) * 3.6;
+            let outw = vec3(cos(th), 0.0, sin(th));
+            let tang = vec3(-sin(th), 0.0, cos(th));
+            pl = vec3(0.0, t * H, 0.0) + outw * R;
+            nrm = normalize(outw + vec3(0.0, 0.55, 0.0));
+            dir = normalize(outw * 0.8 + vec3(0.0, -0.55, 0.0) + tang * (r3 - 0.5) * 0.6);
+            len = H * 0.075 * (1.15 - 0.5 * t) * (0.8 + 0.4 * r4) * grow;
+            ratio = mix(0.32, 0.42, r5);
+            mask = select(MASK_DRY_F, 3.0, r3 < 0.6);
+            extra = 10.0;
+            dark = select(0.0, 1.0, r5 < 0.22);
+            pl += sway * t * t;
+        }
+    } else if (kind < 1.5) {
+        // aspen: white trunk, a rounded crown of small quaking leaves
+        let ntr = max(2.0, st * 0.16);
+        if (fk < ntr) {
+            let th = cam_ang + (r2 - 0.5) * 2.2;
+            pl = vec3(cos(th) * 0.15, r0 * 0.76 * H, sin(th) * 0.15);
+            nrm = vec3(cos(th), 0.0, sin(th));
+            let knot = r5 < 0.22;
+            dir = select(vec3(0.0, 1.0, 0.0), vec3(-sin(th), 0.0, cos(th)), knot);
+            len = select(0.7 + 0.5 * r3, 0.25, knot) * min(grow, 2.5);
+            ratio = select(0.3, 0.5, knot);
+            mask = MASK_DRY_F;
+            mat = MAT_BARK;
+            extra = 11.0;
+            dark = select(0.0, 1.0, knot);
+            pl += sway * (pl.y / H) * (pl.y / H);
+        } else {
+            let th = cam_ang + (r2 - 0.5) * 3.4;
+            let el = asin(2.0 * r1 - 1.0) * 0.95;
+            let v = vec3(cos(th) * cos(el), sin(el), sin(th) * cos(el));
+            let lump = 1.0 + 0.18 * noise3(v * 2.3 + vec3(f.b.y * 50.0));
+            pl = vec3(0.0, 0.7 * H, 0.0) + v * vec3(0.19 * H, 0.3 * H, 0.19 * H) * lump * (0.8 + 0.25 * r0);
+            nrm = v;
+            let flut = wind * 0.5 * sin(g.anim.x * 7.0 + f.b.y * 60.0 + fk);
+            let d0v = tangent_in_plane(v, r3 * 6.28);
+            dir = normalize(d0v + cross(v, d0v) * flut);
+            len = H * 0.06 * (0.8 + 0.4 * r4) * grow;
+            ratio = mix(0.65, 0.85, r5);
+            mask = select(4.0, 5.0, r3 < 0.35);
+            extra = 11.0 + aspen_gold(base.xz);
+            dark = select(0.0, 1.0, r5 < 0.2);
+            let yf = pl.y / H;
+            pl += sway * yf * yf;
+        }
+    } else {
+        // frailejón: a shaggy column of old leaves under a silver rosette
+        let ntr = max(2.0, st * 0.4);
+        let top = vec3(0.0, 0.84 * H, 0.0);
+        if (fk < ntr) {
+            let th = cam_ang + (r2 - 0.5) * 2.4;
+            let tr = 0.17 * (0.9 + 0.25 * r1);
+            pl = vec3(cos(th) * tr, r0 * 0.8 * H, sin(th) * tr);
+            nrm = vec3(cos(th), 0.0, sin(th));
+            dir = normalize(vec3(0.0, -1.0, 0.0) + nrm * 0.25);
+            len = (0.22 + 0.13 * r3) * min(grow, 2.0);
+            ratio = 0.36;
+            mask = select(MASK_DRY_F, 3.0, r4 < 0.5);
+            mat = MAT_BARK;
+            extra = 12.0;
+        } else if (r4 < 0.08) {
+            // a yellow flower on a stalk above the rosette
+            let th = r2 * 6.28;
+            pl = top + vec3(cos(th) * 0.2, 0.35 + 0.25 * r1, sin(th) * 0.2);
+            nrm = vec3(0.0, 1.0, 0.0);
+            dir = tangent_in_plane(nrm, r3 * 6.28);
+            len = 0.13 * min(grow, 2.0);
+            ratio = 0.85;
+            mask = 4.0;
+            mat = MAT_FLOWER;
+            extra = 1.1 + 0.8 * r5;
+        } else {
+            let th = r2 * 6.28;
+            let el = mix(0.3, 1.15, r1);
+            let v = vec3(cos(th) * cos(el), sin(el), sin(th) * cos(el));
+            let ll = mix(0.28, 0.45, r3) * (0.7 + 0.3 * H / 2.0);
+            pl = top + v * ll * 0.55;
+            nrm = normalize(v + vec3(0.0, 0.6, 0.0));
+            dir = v;
+            len = ll * min(grow, 2.2);
+            ratio = 0.42;
+            mask = select(MASK_TAPER_F, 0.0, r4 < 0.5);
+            extra = 12.0;
+            dark = select(0.0, 1.0, r5 < 0.2);
+        }
+        pl += sway * 0.3 * (pl.y / max(H, 0.5));
+    }
+    var s: SIn;
+    s.a = vec4(base + pl, len);
+    s.b = vec4(dir, ratio);
+    s.c = vec4(nrm, fract(r5 * 0.999 + 0.0005) + dark);
+    s.d = vec4(mat, 1.0, mask, extra);
+    var o = stroke_body(corner, s, 3u);
+    o.alpha *= clamp(st - fk, 0.0, 1.0);
+    return o;
 }

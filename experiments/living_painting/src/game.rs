@@ -30,6 +30,14 @@ pub fn viewpoints() -> Vec<Viewpoint> {
         Viewpoint { name: "Floating island", x: 14.0, z: -24.0, yaw: 0.965, pitch: 0.3 },
         Viewpoint { name: "Horizon", x: 30.0, z: 30.0, yaw: 1.75, pitch: 0.02 },
         Viewpoint { name: "Cliff", x: -6.0, z: 31.0, yaw: yaw_to(-23.0, -8.0), pitch: 0.14 },
+        Viewpoint { name: "Castle gate", x: -12.4, z: -59.0, yaw: yaw_to(-0.1, -1.0), pitch: 0.22 },
+        Viewpoint { name: "Courtyard", x: -14.0, z: -74.0, yaw: yaw_to(0.1, -1.0), pitch: 0.24 },
+        Viewpoint { name: "Rockies valley", x: -88.0, z: -420.0, yaw: yaw_to(0.0, -1.0), pitch: 0.08 },
+        Viewpoint { name: "Alpine lake", x: -60.0, z: -710.0, yaw: yaw_to(-0.1, -1.0), pitch: 0.06 },
+        Viewpoint { name: "Canyon", x: -228.0, z: -660.0, yaw: yaw_to(-0.45, -0.89), pitch: 0.16 },
+        Viewpoint { name: "Paramo lagoon", x: 655.0, z: 140.0, yaw: yaw_to(1.0, -0.12), pitch: -0.08 },
+        Viewpoint { name: "Volcano view", x: 700.0, z: 250.0, yaw: yaw_to(0.91, -0.41), pitch: 0.08 },
+        Viewpoint { name: "Forest", x: -380.0, z: 120.0, yaw: yaw_to(-0.6, 0.8), pitch: 0.0 },
     ]
 }
 
@@ -160,7 +168,7 @@ impl Game {
         let vps = viewpoints();
         let v = &vps[i % vps.len()];
         self.viewpoint = i % vps.len();
-        let h = self.world.terrain.height(v.x, v.z);
+        let h = self.world.height(v.x, v.z);
         self.cam.pos = Vec3::new(v.x, h.max(0.0) + EYE_HEIGHT, v.z);
         self.cam.yaw = v.yaw;
         self.cam.pitch = v.pitch;
@@ -395,7 +403,7 @@ impl Game {
         let r = Vec3::new(-f.z, 0.0, f.x);
         let mut p = self.cam.pos + (f * mv.y + r * mv.x) * speed * dt;
         p = self.world.collide(p, 0.45);
-        let ground = self.world.terrain.height(p.x, p.z).max(-0.2) + EYE_HEIGHT;
+        let ground = self.world.height(p.x, p.z).max(-0.2) + EYE_HEIGHT;
         let k = 1.0 - (-dt * 14.0).exp();
         p.y = p.y + (ground - p.y) * k;
         self.cam.pos = p;

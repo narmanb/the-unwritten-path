@@ -228,3 +228,68 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
 - Cliff shadow strokes are warm grey instead of blue-violet, which from a
   distance read as holes in the rock.
 - Boulders sit deeper in the ground.
+
+## Update 9 — the castle and the wider world (0.1.11)
+
+- **The castle.** The castle is now a small walled castle on its hill:
+  - a curtain wall (about 26 × 22 m) with battlements;
+  - four round corner towers: the two at the back have conical roofs, the
+    two at the front are crenellated;
+  - a gatehouse facing the path, with two towers and a round-arched passage
+    you can walk through into the courtyard;
+  - a keep against the back wall, which still carries the old leaning tower,
+    plus a stair turret;
+  - a hall with a pitched roof along the west wall, and a well.
+
+  The hill now has a long, gentle skirt, so the path climbs to the gate
+  instead of meeting a 7 m step.
+- **The world beyond the valley.** The home valley sits in the middle of a
+  4 km square of terrain, built once at start-up:
+  - **Rocky Mountains to the north and west.** Ridged peaks up to about
+    1,050 m. Two U-shaped glacial valleys run up into them, with meadows on
+    their floors, spruce and fir on the lower slopes, golden or green aspen
+    groves, bare rock and talus above the treeline, and snow higher up.
+  - **Lakes.** Three alpine lakes in the valleys, one at the head of the
+    north valley under the peaks. Lakes are held in by a shore or a low
+    moraine.
+  - **A canyon.** One side valley is a canyon between sheer walls several
+    hundred metres high.
+  - **Páramo to the east.** Golden tussock grassland with frailejones (shaggy
+    trunk, silver-green rosette, a few yellow flowers) and three small
+    lagoons, rising to a snow-capped volcano.
+  - **Foothills to the south**, with a foothill lake. A ring of high
+    mountains closes the world, and you can't walk past it.
+- **How it is painted.**
+  - The ground everywhere gets strokes made on the GPU, on nested grids
+    around you. Each level doubles the mark size and the distance, so far
+    mountains are painted too, not left as bare underpainting. Levels hand
+    over mark by mark, so there is no visible seam.
+  - Trees and frailejones are placed once (about 95,000 plants); within
+    420 m they are drawn as brush marks. The number of marks per plant falls
+    off smoothly with distance, so trees don't pop. Trunks block the walker.
+  - The underpainting march now reaches 3–5 km. Above the highest ground
+    nearby it takes long strides, and late in its step budget it relaxes, so
+    far mountains don't show sky holes.
+- **Viewpoints added:**
+  - Castle gate
+  - Courtyard
+  - Rockies valley
+  - Alpine lake
+  - Canyon
+  - Páramo lagoon
+  - Volcano view
+  - Forest
+- **Tests added:**
+  - walking up the path goes through the gate into the courtyard;
+  - the curtain wall stops you;
+  - the home and world maps agree at the seam (under 0.6 m);
+  - every lake is held in all round;
+  - tree trunks block the walker;
+  - you can't walk off the edge of the world.
+- **Checked in software (4 desktop cores):**
+  - Building the world map takes about 2.9 s, plus about 1.0 s for the
+    home strokes as before.
+  - A 540p software frame takes 0.4–0.6 s, in the same range as before.
+- **Not yet checked on a phone:** start-up time (expected to be several
+  seconds longer than 0.1.10) and frame rate. The world textures use about
+  56 MB of GPU memory. Low quality uses smaller ground grids.

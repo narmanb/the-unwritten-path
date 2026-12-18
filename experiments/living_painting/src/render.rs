@@ -4,6 +4,7 @@ use crate::atlas;
 use crate::strokes::{Stroke, StrokeSet};
 use crate::ui::{self, UiVertex};
 use crate::world::{World, MAX_BLOBS, MAX_PROPS, MAX_TREES, TreeKind, HM_RES};
+use crate::worldmap::{self, MAX_LAKES, SLOPE_RES, WM_RES};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +67,20 @@ impl Default for Settings {
 const NEAR_INSTANCES: u32 = 128 * 128 * 2;
 /// two cloud layers of 96 x 96 cells (see vs_cloud)
 const CLOUD_INSTANCES: u32 = 96 * 96 * 2;
+/// world ground rings: levels, each doubling the cell; base cell (m)
+const RING_LEVELS: u32 = 8;
+const RING_C0: f32 = 0.35;
+/// flora distance tiers (m) and the most marks a plant can have in each
+const FLORA_TIERS: [(f32, u32); 4] = [(45.0, 200), (100.0, 113), (200.0, 37), (420.0, 14)];
+const FLORA_FRAILEJON_R: f32 = 160.0;
+const FLORA_MAX: usize = 24_000;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct FloraInst {
+    a: [f32; 4],
+    b: [f32; 4],
+}
 
 pub struct QualityParams {
     pub steps: f32,
@@ -79,9 +94,9 @@ pub struct QualityParams {
 
 pub fn quality_params(q: usize) -> QualityParams {
     match q {
-        0 => QualityParams { steps: 80.0, max_dist: 230.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
-        1 => QualityParams { steps: 110.0, max_dist: 300.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
-        _ => QualityParams { steps: 150.0, max_dist: 380.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
+        0 => QualityParams { steps: 90.0, max_dist: 3000.0, coarse_fade: 70.0, fine_fade: 17.0, coarse_budget: 0.7, fine_budget: 0.55, reflections: false },
+        1 => QualityParams { steps: 120.0, max_dist: 4000.0, coarse_fade: 105.0, fine_fade: 25.0, coarse_budget: 1.0, fine_budget: 0.8, reflections: true },
+        _ => QualityParams { steps: 160.0, max_dist: 5000.0, coarse_fade: 150.0, fine_fade: 34.0, coarse_budget: 1.0, fine_budget: 1.0, reflections: true },
     }
 }
 
@@ -121,6 +136,7 @@ struct Globals {
     anim: [f32; 4],
     clouds: [f32; 4],
     trail: [[f32; 4]; 4],
+    ring: [f32; 4],
 }
 
 #[repr(C)]
@@ -141,6 +157,8 @@ struct WorldData {
     misc: [f32; 4],
     /// bushes then boulders: centre xyz, radius (negative = boulder)
     props: [[f32; 4]; MAX_PROPS],
+    /// world lakes: centre xz, reach, level (count in misc.z)
+    lakes: [[f32; 4]; MAX_LAKES],
 }
 
 #[repr(C)]
@@ -267,6 +285,14 @@ pub struct Renderer {
     near_coverage_pipe: wgpu::RenderPipeline,
     cloud_pipe: wgpu::RenderPipeline,
     cloud_coverage_pipe: wgpu::RenderPipeline,
+    far_pipe: wgpu::RenderPipeline,
+    far_coverage_pipe: wgpu::RenderPipeline,
+    flora_pipe: wgpu::RenderPipeline,
+    flora_coverage_pipe: wgpu::RenderPipeline,
+    flora_buf: wgpu::Buffer,
+    /// plants per 64 m bucket (copied from the world map)
+    flora: Vec<Vec<FloraInst>>,
+    flora_scratch: Vec<(f32, FloraInst)>,
     anim_clock: [f32; 3],
     last_time: Option<f32>,
     /// recent walker positions (time, x, z), for flowers parting around you
@@ -351,7 +377,11 @@ impl Renderer {
             .chain(world.boulders.iter().map(|b| [b.c.x, b.c.y, b.c.z, -b.r]))
             .take(MAX_PROPS)
             .collect();
-        wd.misc = [0.0, 0.0, 0.0, props.len() as f32];
+        let lakes = worldmap::lakes();
+        for (i, l) in lakes.iter().take(MAX_LAKES).enumerate() {
+            wd.lakes[i] = [l.c.x, l.c.y, l.reach(), l.level];
+        }
+        wd.misc = [0.0, 0.0, lakes.len().min(MAX_LAKES) as f32, props.len() as f32];
         wd.props[..props.len()].copy_from_slice(&props);
         let world_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("world"),
@@ -413,6 +443,67 @@ impl Renderer {
             wgpu::Extent3d { width: HM_RES as u32, height: HM_RES as u32, depth_or_array_layers: 1 },
         );
         let slope_view = slope_tex.create_view(&Default::default());
+
+        // ---- the wider world: height (f16 hi + lo, so 1 km of relief keeps
+        // centimetre precision), normal x/z; biome weights; slope bounds
+        let map = &world.map;
+        let mk_tex = |label: &str, n: usize, format: wgpu::TextureFormat, bpp: u32, data: &[u8]| {
+            let t = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                data,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n as u32 * bpp), rows_per_image: None },
+                wgpu::Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+            );
+            t.create_view(&Default::default())
+        };
+        let adata: Vec<u16> = (0..WM_RES * WM_RES)
+            .flat_map(|k| {
+                let h = map.heights[k];
+                let hi = f32_to_f16(h);
+                let lo = f32_to_f16(h - f16_to_f32(hi));
+                let nn = map.normals[k];
+                [hi, lo, f32_to_f16(nn[0]), f32_to_f16(nn[1])]
+            })
+            .collect();
+        let world_a_view = mk_tex("world a", WM_RES, wgpu::TextureFormat::Rgba16Float, 8, bytemuck::cast_slice(&adata));
+        drop(adata);
+        let world_b_view = mk_tex("world b", WM_RES, wgpu::TextureFormat::Rgba8Unorm, 4, bytemuck::cast_slice(&map.aux));
+        let wsdata: Vec<u16> = map
+            .slopes
+            .iter()
+            // max height rounded up to the next f16 step, so it stays a bound
+            .flat_map(|v| {
+                let mut mh = f32_to_f16(v[3]);
+                if f16_to_f32(mh) < v[3] {
+                    mh += 1;
+                }
+                [f32_to_f16(v[0]), f32_to_f16(v[1]), f32_to_f16(v[2]), mh]
+            })
+            .collect();
+        let world_slope_view = mk_tex("world slope", SLOPE_RES, wgpu::TextureFormat::Rgba16Float, 8, bytemuck::cast_slice(&wsdata));
+        drop(wsdata);
+        let flora: Vec<Vec<FloraInst>> = map
+            .flora
+            .iter()
+            .map(|b| b.iter().map(|f| FloraInst { a: [f.pos.x, f.pos.y, f.pos.z, f.height], b: [f.kind as f32, f.seed, 0.0, 0.0] }).collect())
+            .collect();
+        let flora_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("flora"),
+            size: (FLORA_MAX * std::mem::size_of::<FloraInst>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let lin_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -518,6 +609,9 @@ impl Renderer {
                 bgl_entry(2, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
                 bgl_entry(3, vf, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 bgl_entry(4, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
+                bgl_entry(5, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
+                bgl_entry(6, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
+                bgl_entry(7, vf, tex_ty(true, wgpu::TextureViewDimension::D2)),
             ],
         });
         let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -529,6 +623,9 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&hm_view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&lin_samp) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&slope_view) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&world_a_view) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&world_b_view) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&world_slope_view) },
             ],
         });
         let stroke_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -600,9 +697,13 @@ impl Renderer {
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
         let inst_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Stroke>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs };
         let strip = wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() };
+        let flora_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
+        let flora_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<FloraInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &flora_attrs };
+        let list = wgpu::PrimitiveState::default();
         let mk_stroke = |fs: &str, blend: wgpu::BlendState, vs: &str| {
             let near = vs != "vs_stroke";
-            let inst = [Some(inst_layout.clone())];
+            let flora = vs == "vs_flora";
+            let inst = [Some(if flora { flora_layout.clone() } else { inst_layout.clone() })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&stroke_layout),
@@ -610,9 +711,9 @@ impl Renderer {
                     module: &stroke_mod,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: if near { &[] } else { &inst },
+                    buffers: if near && !flora { &[] } else { &inst },
                 },
-                primitive: strip,
+                primitive: if flora { list } else { strip },
                 depth_stencil: None,
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
@@ -635,6 +736,10 @@ impl Renderer {
         let coverage_pipe = mk_stroke("fs_coverage", additive, "vs_stroke");
         let near_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_near");
         let cloud_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_cloud");
+        let far_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, "vs_far");
+        let far_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_far");
+        let flora_pipe = mk_stroke("fs_stroke", wgpu::BlendState::ALPHA_BLENDING, "vs_flora");
+        let flora_coverage_pipe = mk_stroke("fs_coverage", additive, "vs_flora");
 
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&post_bgl)], immediate_size: 0 });
         let post_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -689,6 +794,13 @@ impl Renderer {
             near_coverage_pipe,
             cloud_pipe,
             cloud_coverage_pipe,
+            far_pipe,
+            far_coverage_pipe,
+            flora_pipe,
+            flora_coverage_pipe,
+            flora_buf,
+            flora,
+            flora_scratch: Vec::new(),
             anim_clock: [0.0; 3],
             last_time: None,
             trail: Vec::new(),
@@ -820,7 +932,7 @@ impl Renderer {
         let aspect = iw as f32 / ih as f32;
         let (fwd, right, up) = cam.basis();
         let view = look_to(cam.pos, fwd, right, up);
-        let proj = perspective(cam.fov_y, aspect, 0.05, 2000.0);
+        let proj = perspective(cam.fov_y, aspect, 0.05, 8000.0);
         let vp = proj * view;
         let sun = Vec3::new(0.62, 0.42, -0.58).normalize();
         let view_mode = match settings.view {
@@ -869,6 +981,7 @@ impl Renderer {
             anim: [self.anim_clock[0], self.anim_clock[1], lv[3], near_r],
             clouds: [self.anim_clock[2], cover, 0.0, 0.0],
             trail: self.update_trail(time, cam.pos),
+            ring: [ring_n(settings.quality) as f32, RING_C0, [0.6, 0.8, 1.0][settings.quality.min(2)], 0.0],
         };
         queue.write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&g));
         let post = PostU {
@@ -901,6 +1014,49 @@ impl Renderer {
             }
         }
         vis.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+
+        // ---- flora: gather plants in range, cull, order far to near and split
+        // into distance tiers (each tier is one draw with its own mark budget)
+        let mut tier_ranges = [(0u32, 0u32); 4];
+        if settings.layers & 2 != 0 && matches!(settings.view, View::Painting | View::Coverage) {
+            let far = FLORA_TIERS[3].0;
+            let c = Vec2::new(cam.pos.x, cam.pos.z);
+            let nb = worldmap::FLORA_BUCKETS as i32;
+            let bs = worldmap::FLORA_BUCKET;
+            let lo = ((c - Vec2::splat(far) + worldmap::EXT_HALF) / bs).floor();
+            let hi = ((c + Vec2::splat(far) + worldmap::EXT_HALF) / bs).floor();
+            let sc = &mut self.flora_scratch;
+            sc.clear();
+            for bj in (lo.y as i32).max(0)..=(hi.y as i32).min(nb - 1) {
+                for bi in (lo.x as i32).max(0)..=(hi.x as i32).min(nb - 1) {
+                    for f in &self.flora[(bj * nb + bi) as usize] {
+                        let h = f.a[3];
+                        let mid = Vec4::new(f.a[0], f.a[1] + 0.5 * h, f.a[2], 1.0);
+                        let d = (Vec3::new(f.a[0], f.a[1], f.a[2]) - cam.pos).length();
+                        let lim = if f.b[0] > 1.5 { FLORA_FRAILEJON_R } else { far };
+                        if d > lim || !planes.iter().all(|pl| pl.dot(mid) > -0.6 * h - 1.0) {
+                            continue;
+                        }
+                        sc.push((d, *f));
+                    }
+                }
+            }
+            sc.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            if sc.len() > FLORA_MAX {
+                let cut = sc.len() - FLORA_MAX;
+                sc.drain(..cut);
+            }
+            let insts: Vec<FloraInst> = sc.iter().map(|x| x.1).collect();
+            queue.write_buffer(&self.flora_buf, 0, bytemuck::cast_slice(&insts));
+            // tiers from far (3) to near (0); the list is sorted far to near
+            let mut start = 0u32;
+            for t in (0..4).rev() {
+                let inner = if t == 0 { 0.0 } else { FLORA_TIERS[t - 1].0 };
+                let n = sc[start as usize..].iter().take_while(|x| x.0 >= inner).count() as u32;
+                tier_ranges[t] = (start, start + n);
+                start += n;
+            }
+        }
 
         let mut stats = FrameStats { internal: (iw, ih), ..Default::default() };
         let targets = self.targets.as_ref().unwrap();
@@ -972,8 +1128,23 @@ impl Renderer {
                     pass.draw(0..4, 0..CLOUD_INSTANCES);
                     stats.strokes_submitted += CLOUD_INSTANCES;
                     stats.draw_calls += 1;
-                    pass.set_pipeline(if coverage { &self.coverage_pipe } else { &self.stroke_pipe });
                 }
+                // the world's ground, far level first; inside a level the
+                // instance order runs from the outer ring in
+                pass.set_pipeline(if coverage { &self.far_coverage_pipe } else { &self.far_pipe });
+                let kk = ring_n(settings.quality) / 2;
+                for level in (0..RING_LEVELS).rev() {
+                    let bit = if level >= 2 { 1 } else { 2 };
+                    if settings.layers & bit == 0 {
+                        continue;
+                    }
+                    let k0 = if level == 0 { 0 } else { ((0.4 * kk as f32) - 1.0).ceil().max(0.0) as u32 };
+                    let n = 4 * kk * kk - 4 * k0 * k0;
+                    pass.draw(0..4, (level << 20)..(level << 20) + n);
+                    stats.strokes_submitted += n;
+                    stats.draw_calls += 1;
+                }
+                pass.set_pipeline(if coverage { &self.coverage_pipe } else { &self.stroke_pipe });
                 for (k, (bit, fade, budget)) in [
                     (1u32, qp.coarse_fade, qp.coarse_budget),
                     (1, qp.coarse_fade * 2.2, qp.coarse_budget),
@@ -995,6 +1166,17 @@ impl Renderer {
                         let n = ((count as f32) * budget).ceil() as u32;
                         pass.draw(0..4, start..start + n);
                         stats.strokes_submitted += n;
+                        stats.draw_calls += 1;
+                    }
+                }
+                // the wider world's flora, far to near, over all the ground
+                pass.set_pipeline(if coverage { &self.flora_coverage_pipe } else { &self.flora_pipe });
+                pass.set_vertex_buffer(0, self.flora_buf.slice(..));
+                for t in (0..4).rev() {
+                    let (a, b) = tier_ranges[t];
+                    if b > a {
+                        pass.draw(0..6 * FLORA_TIERS[t].1, a..b);
+                        stats.strokes_submitted += (b - a) * FLORA_TIERS[t].1;
                         stats.draw_calls += 1;
                     }
                 }
@@ -1049,6 +1231,11 @@ impl Renderer {
     }
 }
 
+/// world ring grid cells per side, by quality
+fn ring_n(quality: usize) -> u32 {
+    [96, 128, 128][quality.min(2)]
+}
+
 fn look_to(eye: Vec3, f: Vec3, r: Vec3, u: Vec3) -> Mat4 {
     Mat4::from_cols(
         Vec4::new(r.x, u.x, -f.x, 0.0),
@@ -1080,6 +1267,19 @@ fn frustum_planes(m: &Mat4) -> [Vec4; 5] {
     p
 }
 
+fn f16_to_f32(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = ((h >> 10) & 0x1f) as i32;
+    let mant = (h & 0x3ff) as f32;
+    if exp == 0 {
+        return sign * mant * 2f32.powi(-24);
+    }
+    if exp == 31 {
+        return sign * f32::INFINITY;
+    }
+    sign * (1.0 + mant / 1024.0) * 2f32.powi(exp - 15)
+}
+
 fn f32_to_f16(v: f32) -> u16 {
     let x = v.to_bits();
     let sign = ((x >> 16) & 0x8000) as u16;
@@ -1095,6 +1295,7 @@ fn f32_to_f16(v: f32) -> u16 {
     if exp >= 31 {
         return sign | 0x7c00;
     }
-    let r = sign as u32 | ((exp as u32) << 10) | ((mant + 0x1000) >> 13);
+    // + (not |): a mantissa that rounds up carries into the exponent
+    let r = sign as u32 | (((exp as u32) << 10) + ((mant + 0x1000) >> 13)).min(0x7c00);
     r as u16
 }

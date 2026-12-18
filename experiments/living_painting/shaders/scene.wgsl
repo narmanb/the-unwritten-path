@@ -36,7 +36,7 @@ fn obj_bound(id: u32) -> vec4<f32> {
     switch id {
         case 0u: { return vec4(g.arch_c.xyz + vec3(0.0, 1.4, 0.0), 5.4 + 0.85 + 2.4); }
         case 1u: { return vec4(g.mono_c.xyz + vec3(2.5, 11.0, 0.0), 14.0); }
-        case 2u: { return vec4(g.castle_c.xyz + vec3(2.0, 12.0, 0.0), 17.5); }
+        case 2u: { return vec4(g.castle_c.xyz + vec3(0.0, 9.0, 0.0), 24.5); }
         case 3u: { return vec4(g.island.xyz + vec3(0.0, -3.5, 0.0), 10.5); }
         default: {
             let ti = id - N_FIXED;
@@ -95,13 +95,51 @@ fn sphere_span(ro: vec3<f32>, rd: vec3<f32>, s: vec4<f32>) -> vec2<f32> {
     return vec2(-b - sq, -b + sq);
 }
 
+// Safe step: within radius R of p the ground rises at most L per metre, so
+// the gap d closes at most at (L*|rd.xz| - rd.y) per metre of ray. Stepping
+// d / that rate (and no further than R) can't pass through a crest, while
+// open country allows long strides. Each radius gives a safe step on its own,
+// so the longest of them is taken.
+fn bound_step(d: f32, l: f32, hz: f32, rdy: f32, cap: f32) -> f32 {
+    return min(d / max(l * hz - rdy, 0.04), cap);
+}
+
+fn terrain_step(p: vec3<f32>, rd: vec3<f32>, hz: f32, d: f32, t: f32) -> f32 {
+    // world bounds (4 m texels, radii 10 / 30 / 100 m) hold everywhere: they
+    // include the home map's own slopes. The caps leave room for the
+    // bilinear interpolation of the bound between texels.
+    let wsa = textureSampleLevel(world_slope, lin_samp, world_suv(p.xz), 0.0);
+    let ws = wsa.rgb + 0.02;
+    var s = max(max(bound_step(d, ws.x, hz, rd.y, 4.0), bound_step(d, ws.y, hz, rd.y, 24.0)), bound_step(d, ws.z, hz, rd.y, 94.0));
+    // above the highest ground within 200 m (185 m allowing for the texel
+    // blend), the ray can stride to the edge of that disc
+    let above = p.y - wsa.a;
+    if (above > 0.0) {
+        var sk = 185.0 / max(hz, 1e-3);
+        if (rd.y < 0.0) {
+            sk = min(sk, above / -rd.y);
+        }
+        s = max(s, sk);
+    }
+    let cheb = max(abs(p.x), abs(p.z));
+    if (cheb < 100.0) {
+        // the home map's finer bounds (3 / 12 / 48 m), only for strides that
+        // stay inside the home square
+        let sl = textureSampleLevel(slope_tex, lin_samp, terrain_uv(p.xz), 0.0).rgb + 0.02;
+        let sh = max(max(bound_step(d, sl.x, hz, rd.y, 12.0), bound_step(d, sl.y, hz, rd.y, 3.0)), bound_step(d, sl.z, hz, rd.y, 48.0));
+        s = max(s, min(sh, (100.0 - cheb) / max(hz, 1e-3)));
+    }
+    let lo = (0.01 + 0.022 * t) / (1.0 + 0.5 * min(ws.x, 20.0));
+    return max(s, lo);
+}
+
 fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
     // clip to the terrain slab
     var t0 = 0.05;
     var t1 = tmax;
     let inv = 1.0 / rd;
-    let ta = (vec3(-WORLD_HALF, -6.0, -WORLD_HALF) - ro) * inv;
-    let tb = (vec3(WORLD_HALF, 40.0, WORLD_HALF) - ro) * inv;
+    let ta = (vec3(-EXT_HALF, -12.0, -EXT_HALF) - ro) * inv;
+    let tb = (vec3(EXT_HALF, 1100.0, EXT_HALF) - ro) * inv;
     let tmn = min(ta, tb);
     let tmx = max(ta, tb);
     t0 = max(t0, max(tmn.x, max(tmn.y, tmn.z)));
@@ -109,6 +147,7 @@ fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
     if (t1 <= t0) {
         return -1.0;
     }
+    let hz = length(rd.xz);
     var t = t0;
     var last_t = t;
     for (var i = 0; i < steps; i++) {
@@ -129,28 +168,21 @@ fn march_terrain(ro: vec3<f32>, rd: vec3<f32>, tmax: f32, steps: i32) -> f32 {
             return 0.5 * (a + b);
         }
         last_t = t;
-        // Safe step: within radius R the ground rises at most L per metre,
-        // so the gap d closes at most at (L*|rd.xz| - rd.y) per metre of ray.
-        // Stepping d / that rate (and no further than R) can't pass through
-        // a cliff top, while open country allows long strides. Three radii:
-        // 48 m for long strides, 12 m, and 3 m for short steps near steep
-        // ground (a wide bound alone is too timid there). Each is safe.
-        let sl = textureSampleLevel(slope_tex, lin_samp, terrain_uv(p.xz), 0.0).rgb + 0.02;
-        let hz = length(rd.xz);
-        let s12 = min(d / max(sl.x * hz - rd.y, 0.04), 12.0);
-        let s3 = min(d / max(sl.y * hz - rd.y, 0.04), 3.0);
-        let s48 = min(d / max(sl.z * hz - rd.y, 0.04), 48.0);
-        let lo = (0.01 + 0.022 * t) / (1.0 + 0.5 * sl.y);
-        t += max(max(max(s12, s3), s48), lo);
+        // late in the budget, strides grow so far ground is still reached
+        // (a thin far ridge may be skipped; its strokes still paint it)
+        let late = smoothstep(0.35, 1.0, f32(i) / f32(steps));
+        t += max(terrain_step(p, rd, hz, d, t), 0.1 * t * late);
         if (t > t1) {
             return -1.0;
         }
     }
     // out of steps while still inside the terrain slab and close to the
     // surface: treat it as a hit rather than letting the sky show through
+    // (or still below the highest ground around: mountains, not sky)
     let pe = ro + rd * t;
-    if (pe.y - terrain_h(pe.xz) < 0.06 * t + 1.0) {
-        return t;
+    let mh = textureSampleLevel(world_slope, lin_samp, world_suv(pe.xz), 0.0).a;
+    if (pe.y - terrain_h(pe.xz) < 0.06 * t + 1.0 || (pe.y < mh && t < t1)) {
+        return min(t, t1);
     }
     return -1.0;
 }
@@ -249,7 +281,7 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
         let path = shade(MAT_PATH, p, n, 0.0, m.x * 0.14);
         c = mix(grass, path, smoothstep(0.38, 0.62, edge));
         // bare rock on the cliff and other steep ground, in strata
-        let rk = rockiness(p, n) * (1.0 - smoothstep(0.3, 0.6, tx.g));
+        let rk = max(rockiness(p, n), alpine_rock(p, n) * (1.0 - home_w(p.xz))) * (1.0 - smoothstep(0.3, 0.6, tx.g));
         if (rk > 0.0) {
             let strata = noise3(vec3(p.x * 0.3, p.y * 2.2, p.z * 0.3));
             // vertical cracks and water streaks
@@ -258,7 +290,7 @@ fn shade_hit(h: Hit, ro: vec3<f32>, rd: vec3<f32>, footprint_scale: f32) -> vec3
             c = mix(c, rc, rk);
         }
         // flower meadows read as patches of colour where the marks have faded
-        let fl = flower_field(p.xz);
+        let fl = flower_field(p.xz) * vec2(flower_room(p, n), 1.0);
         let fl_far = smoothstep(8.0, 30.0, h.t);
         c = mix(c, flower_color(fl.y), fl.x * (0.12 + 0.2 * fl_far) * (1.0 - smoothstep(0.1, 0.3, tx.g)) * smoothstep(-0.2, 0.3, m.x + 0.2) * (1.0 - rk));
         // broken colour: cool violet and warm yellow notes held in the marks
@@ -296,7 +328,7 @@ fn water_color(p: vec3<f32>, ro: vec3<f32>, rd: vec3<f32>, t: f32, depth: f32, t
     r.y = abs(r.y);
     var refl = sky_color(r);
     if (g.s.w > 0.5) {
-        let rh = trace(p + vec3(0.0, 0.02, 0.0), r, tsteps / 3, osteps / 2, 220.0);
+        let rh = trace(p + vec3(0.0, 0.02, 0.0), r, tsteps / 3, osteps / 2, min(g.q.y, 1600.0));
         if (rh.mat != MAT_SKY) {
             refl = shade_hit(rh, p, r, 0.02) * 0.82;
         }
@@ -334,6 +366,24 @@ fn fs_scene(i: VOut) -> FOut {
                 col = water_color(pw, ro, rd, tw, WATER_Y - hd, tsteps, osteps);
                 mat = MAT_WATER;
                 t = tw;
+            }
+        }
+    }
+    // the world's lakes: a level water plane over the lake bed
+    if (!water && h.mat != MAT_SKY && h.id < 0.0 && rd.y < 0.0) {
+        let ph = ro + rd * h.t;
+        let lv = lake_level(ph.xz);
+        if (lv > -1.0e3) {
+            let tw = (lv - ro.y) / rd.y;
+            if (tw > 0.0 && tw < h.t) {
+                let pw = ro + rd * tw;
+                let hd = terrain_h(pw.xz);
+                if (hd < lv) {
+                    water = true;
+                    col = water_color(pw, ro, rd, tw, lv - hd, tsteps, osteps);
+                    mat = MAT_WATER;
+                    t = tw;
+                }
             }
         }
     }

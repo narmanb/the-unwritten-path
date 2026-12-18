@@ -495,7 +495,7 @@ fn cloud_density(q: vec2<f32>, layer: u32) -> f32 {
         a *= 0.5;
     }
     let cover = g.clouds.y - select(0.0, 0.12, layer == 1u);
-    return smoothstep(0.12, 0.45, f + cover);
+    return smoothstep(0.08, 0.40, f + cover);
 }
 
 fn cloud_colour(rd: vec3<f32>, lit: f32) -> vec3<f32> {
@@ -524,7 +524,7 @@ fn sky_with_clouds(rd: vec3<f32>) -> vec3<f32> {
             let lit = 1.0 - 0.55 * cloud_density(q + sun_xz * 60.0, l);
             let fade = exp(-t / 3200.0) * smoothstep(0.01, 0.1, rd.y);
             // stronger overhead, where the cloud strokes are sparser on screen
-            c = mix(c, cloud_colour(rd, lit), dens * fade * mix(0.8, 1.0, smoothstep(0.3, 0.8, rd.y)));
+            c = mix(c, cloud_colour(rd, lit), min(dens * 1.15, 1.0) * fade * mix(0.85, 1.0, smoothstep(0.3, 0.8, rd.y)));
         }
     }
     return c;

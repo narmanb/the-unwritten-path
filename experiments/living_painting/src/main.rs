@@ -166,6 +166,9 @@ mod headless {
                 }
             }
             game.go_to_viewpoint(i);
+            if let Some(pv) = opt(args, "--pitch") {
+                game.cam.pitch = pv.parse().unwrap();
+            }
             for (v, tag) in &modes {
                 let mut s = settings.clone();
                 s.view = *v;

@@ -188,7 +188,7 @@ fn cliff_strokes(world: &World, out: &mut Vec<Stroke>, rng: &mut Rng) {
             if extra_area < 0.25 {
                 continue;
             }
-            for (spacing, lmin, lmax, layer) in [(0.34, 0.42, 0.66, LAYER_FINE), (1.0, 1.0, 1.6, LAYER_COARSE)] {
+            for (spacing, lmin, lmax, layer) in [(0.34, 0.42, 0.66, LAYER_FINE), (0.62, 1.1, 1.8, LAYER_COARSE)] {
                 let prob = extra_area * (step / spacing) * (step / spacing);
                 if roll > prob {
                     continue;
@@ -589,12 +589,12 @@ pub fn sky_flow(d: Vec3) -> Vec3 {
         (sky_dir(2.3, 0.5), 0.9),
         (sky_dir(0.7, 0.28), -0.7),
     ];
-    let mut f = Vec3::Y.cross(d) * 0.35;
+    let mut f = Vec3::Y.cross(d) * 0.5;
     for (c, s) in centres {
         let cosang = c.dot(d).clamp(-1.0, 1.0);
         let ang = cosang.acos();
         let wgt = (-(ang * ang) / 0.09).exp() * s;
-        f += c.cross(d) * wgt * 2.5 / ang.max(0.05).min(1.0);
+        f += c.cross(d) * wgt * 1.1 / ang.max(0.05).min(1.0);
     }
     let f = f - d * f.dot(d);
     if f.length_squared() < 1e-8 {

@@ -319,3 +319,50 @@ visible shimmer — to be judged on the phone. Not yet verified on a phone.
     drooping dead leaves, warmer grey-brown in colour, and bigger rosettes.
 - **FPS counter:** a new Settings option (FPS counter on/off) shows the frame
   rate in the top-left corner. It went out first in 0.1.12.
+
+## Update 11 — clouds, quieter sky, cliff and tree performance (0.1.14)
+
+From the owner's 0.1.13 phone test. Their video was over the Drive
+connector's 10 MB download limit, so the cliff and background fixes below
+work from their description and from software renders.
+
+- **Clouds only on the horizon, and round "bokeh" blobs overhead.**
+  - Overhead cloud marks were drawn at 20% strength as big round dabs. They
+    are now long brush marks at full strength, laid along each cloud's
+    contours (around its edge, like a painter modelling a cumulus) and
+    along the wind.
+  - Thin cloud is a veil of colour; only the dense parts go to full white.
+  - Each cloud has more body, and every Cloud cover setting has a little
+    more cloud.
+  - Cells behind the camera or below the horizon are skipped before any
+    noise is computed, which saves work.
+- **Sky swirls toned down, not removed.** The swirl centres pull about 45%
+  as hard as before. There are fewer and weaker light, blue and lavender
+  accents, and less light/dark rhythm.
+- **The cliff looked like a pale grey slab that "clips through".**
+  - It isn't a regression: 0.1.10 rendered the same. Beyond the fine
+    marks' range (about 25 m), the face had only sparse big marks.
+  - It now has about 2.6× as many big rock marks (1.1–1.8 m), and they
+    stay on twice as far, so the face reads as rock at every distance.
+- **Trees cost too much (FPS dropped when looking at trees).**
+  - Each flora mark used to run its vertex shader six times. It now runs
+    four, using an index buffer.
+  - Plants are split into ten distance bands instead of four. Each band
+    reserves only as many marks as a plant at its near edge can have, so
+    far fewer vertices are run only to be thrown away.
+  - In the forest viewpoint, flora vertex work drops from about 500k to
+    about 200k vertices per frame. That was counted in software; the
+    phone FPS gain still needs your test.
+  - The plant list is no longer rebuilt and re-sorted every frame. It is
+    rebuilt when you move 1.5 m or turn about 3°, and culled with a margin
+    that covers the gap.
+  - Nothing about the trees' look changed: before and after renders match.
+- **Trees "not drawn until you get close" in the background.** Plants used
+  to vanish with a hard cut at the edge of their range (420 m, or 160 m
+  for frailejones). They now fade out over the last 14% of it, where the
+  distant-forest canopy dabs already overlap.
+- **Distant frailejones looked like brown sticks.** With few marks, one
+  goes to the column and most go to the silver rosette, which is drawn
+  larger.
+- Not yet confirmed on a phone: all of the above. Startup and memory are
+  unchanged.

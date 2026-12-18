@@ -72,8 +72,25 @@ const CLOUD_INSTANCES: u32 = 96 * 96 * 2;
 /// world ground rings: levels, each doubling the cell; base cell (m)
 const RING_LEVELS: u32 = 8;
 const RING_C0: f32 = 0.35;
-/// flora distance tiers (m) and the most marks a plant can have in each
-const FLORA_TIERS: [(f32, u32); 4] = [(45.0, 280), (100.0, 160), (200.0, 52), (420.0, 20)];
+/// flora distance tiers: outer radius (m) of each; a tier's mark budget is
+/// the most marks a plant at its inner radius can have (see vs_flora), so the
+/// GPU does not run vertices that would only be thrown away
+const FLORA_TIERS: [f32; 10] = [30.0, 40.0, 52.0, 68.0, 90.0, 120.0, 160.0, 215.0, 290.0, 420.0];
+const FLORA_NT: usize = FLORA_TIERS.len();
+/// most marks any plant can have (conifer at full quality)
+const FLORA_MARKS_MAX: u32 = 288;
+/// the plant list is kept while the camera moves less than this (m) and
+/// turns less than this (radians); culling has a margin to cover it
+const FLORA_REGATHER_MOVE: f32 = 1.5;
+const FLORA_REGATHER_TURN: f32 = 0.05;
+
+/// marks budget for a flora tier (matches `st` in vs_flora for conifers, the
+/// plant with the most marks), at quality scale `q`
+fn flora_tier_marks(t: usize, q: f32) -> u32 {
+    let inner = if t == 0 { 0.0 } else { FLORA_TIERS[t - 1] - FLORA_REGATHER_MOVE - 0.5 };
+    let st = (280.0 * q * (30.0 / inner.max(30.0)).powf(1.4)).max(8.0);
+    (st.ceil() as u32).min(FLORA_MARKS_MAX)
+}
 const FLORA_FRAILEJON_R: f32 = 160.0;
 const FLORA_MAX: usize = 24_000;
 
@@ -295,6 +312,10 @@ pub struct Renderer {
     /// plants per 64 m bucket (copied from the world map)
     flora: Vec<Vec<FloraInst>>,
     flora_scratch: Vec<(f32, FloraInst)>,
+    flora_index: wgpu::Buffer,
+    /// (camera position, forward, quality) of the cached plant list
+    flora_key: Option<(Vec3, Vec3, usize)>,
+    flora_tiers: [(u32, u32); FLORA_NT],
     anim_clock: [f32; 3],
     last_time: Option<f32>,
     /// recent walker positions (time, x, z), for flowers parting around you
@@ -506,6 +527,16 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // four corners per flora mark, two triangles each (a strip would join
+        // the cards; a plain list would shade every corner 1.5 times)
+        let fidx: Vec<u16> = (0..FLORA_MARKS_MAX as u16).flat_map(|k| [0u16, 1, 2, 2, 1, 3].map(|c| 4 * k + c)).collect();
+        let flora_index = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("flora index"),
+            size: (fidx.len() * 2) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&flora_index, 0, bytemuck::cast_slice(&fidx));
         let lin_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -803,6 +834,9 @@ impl Renderer {
             flora_buf,
             flora,
             flora_scratch: Vec::new(),
+            flora_index,
+            flora_key: None,
+            flora_tiers: [(0, 0); FLORA_NT],
             anim_clock: [0.0; 3],
             last_time: None,
             trail: Vec::new(),
@@ -959,7 +993,7 @@ impl Renderer {
         self.anim_clock[0] += dt * (0.4 + 0.6 * lv[0]) * m;
         self.anim_clock[1] += dt * lv[1] * m;
         self.anim_clock[2] += dt * lv[4] * m;
-        let cover = [-1.0, -0.06, 0.06, 0.18][settings.cloud_cover.min(3)];
+        let cover = [-1.0, -0.02, 0.1, 0.22][settings.cloud_cover.min(3)];
         let fl = lv[2] * m;
         let island_bob = fl * (0.55 * (time * 0.33).sin() + 0.15 * (time * 0.81).sin());
         let arch_bob = fl * 0.35 * (time * 0.52 + 1.0).sin();
@@ -1019,9 +1053,14 @@ impl Renderer {
 
         // ---- flora: gather plants in range, cull, order far to near and split
         // into distance tiers (each tier is one draw with its own mark budget)
-        let mut tier_ranges = [(0u32, 0u32); 4];
-        if settings.layers & 2 != 0 && matches!(settings.view, View::Painting | View::Coverage) {
-            let far = FLORA_TIERS[3].0;
+        let flora_on = settings.layers & 2 != 0 && matches!(settings.view, View::Painting | View::Coverage);
+        let regather = match self.flora_key {
+            Some((p, f, q)) => q != settings.quality || (p - cam.pos).length() > FLORA_REGATHER_MOVE || f.dot(fwd) < FLORA_REGATHER_TURN.cos(),
+            None => true,
+        };
+        if flora_on && regather {
+            self.flora_key = Some((cam.pos, fwd, settings.quality));
+            let far = FLORA_TIERS[FLORA_NT - 1];
             let c = Vec2::new(cam.pos.x, cam.pos.z);
             let nb = worldmap::FLORA_BUCKETS as i32;
             let bs = worldmap::FLORA_BUCKET;
@@ -1033,32 +1072,40 @@ impl Renderer {
                 for bi in (lo.x as i32).max(0)..=(hi.x as i32).min(nb - 1) {
                     for f in &self.flora[(bj * nb + bi) as usize] {
                         let h = f.a[3];
-                        let mid = Vec4::new(f.a[0], f.a[1] + 0.5 * h, f.a[2], 1.0);
                         let d = (Vec3::new(f.a[0], f.a[1], f.a[2]) - cam.pos).length();
                         let lim = if f.b[0] > 1.5 { FLORA_FRAILEJON_R } else { far };
-                        if d > lim || !planes.iter().all(|pl| pl.dot(mid) > -0.6 * h - 1.0) {
+                        if d > lim + FLORA_REGATHER_MOVE {
+                            continue;
+                        }
+                        // the margin keeps plants that the cached list may
+                        // need once the camera has moved or turned a little
+                        let mid = Vec4::new(f.a[0], f.a[1] + 0.5 * h, f.a[2], 1.0);
+                        let margin = 0.6 * h + 1.0 + FLORA_REGATHER_MOVE + d * (FLORA_REGATHER_TURN * 1.3);
+                        if !planes.iter().all(|pl| pl.dot(mid) > -margin) {
                             continue;
                         }
                         sc.push((d, *f));
                     }
                 }
             }
-            sc.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            sc.sort_unstable_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
             if sc.len() > FLORA_MAX {
                 let cut = sc.len() - FLORA_MAX;
                 sc.drain(..cut);
             }
             let insts: Vec<FloraInst> = sc.iter().map(|x| x.1).collect();
             queue.write_buffer(&self.flora_buf, 0, bytemuck::cast_slice(&insts));
-            // tiers from far (3) to near (0); the list is sorted far to near
+            // tiers from far to near; the list is sorted far to near
             let mut start = 0u32;
-            for t in (0..4).rev() {
-                let inner = if t == 0 { 0.0 } else { FLORA_TIERS[t - 1].0 };
+            for t in (0..FLORA_NT).rev() {
+                let inner = if t == 0 { 0.0 } else { FLORA_TIERS[t - 1] };
                 let n = sc[start as usize..].iter().take_while(|x| x.0 >= inner).count() as u32;
-                tier_ranges[t] = (start, start + n);
+                self.flora_tiers[t] = (start, start + n);
                 start += n;
             }
         }
+        let tier_ranges = if flora_on { self.flora_tiers } else { [(0, 0); FLORA_NT] };
+        let flora_q = [0.6f32, 0.8, 1.0][settings.quality.min(2)];
 
         let mut stats = FrameStats { internal: (iw, ih), ..Default::default() };
         let targets = self.targets.as_ref().unwrap();
@@ -1174,11 +1221,13 @@ impl Renderer {
                 // the wider world's flora, far to near, over all the ground
                 pass.set_pipeline(if coverage { &self.flora_coverage_pipe } else { &self.flora_pipe });
                 pass.set_vertex_buffer(0, self.flora_buf.slice(..));
-                for t in (0..4).rev() {
+                pass.set_index_buffer(self.flora_index.slice(..), wgpu::IndexFormat::Uint16);
+                for t in (0..FLORA_NT).rev() {
                     let (a, b) = tier_ranges[t];
                     if b > a {
-                        pass.draw(0..6 * FLORA_TIERS[t].1, a..b);
-                        stats.strokes_submitted += (b - a) * FLORA_TIERS[t].1;
+                        let marks = flora_tier_marks(t, flora_q);
+                        pass.draw_indexed(0..6 * marks, 0, a..b);
+                        stats.strokes_submitted += (b - a) * marks;
                         stats.draw_calls += 1;
                     }
                 }

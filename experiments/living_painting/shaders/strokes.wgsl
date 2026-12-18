@@ -217,7 +217,12 @@ fn stroke_body(vi: u32, s: SIn, kind: u32) -> SOut {
     // alpha: sub-pixel fade, layer distance fade, near-camera fade, life
     var alpha = smoothstep(0.45, 1.3, wid_px) * life;
     let is_terrain = mat < 2.5 || mat == MAT_FLOWER || (mat == MAT_ROCK && obj < 0.0);
-    let fade_mul = select(2.2, 1.0, is_terrain || mat == MAT_WATER);
+    var fade_mul = select(2.2, 1.0, is_terrain || mat == MAT_WATER);
+    if (mat == MAT_ROCK && obj < 0.0 && abs(n.y) < 0.75) {
+        // the cliff face: its big marks stay on much further, or the face
+        // thins to a pale smear between the near and far strokes
+        fade_mul = 2.0;
+    }
     if (layer < 1.5) {
         if (kind == 0u) {
             // prebuilt strokes: per-layer distance fades (the world rings
@@ -275,17 +280,20 @@ fn stroke_body(vi: u32, s: SIn, kind: u32) -> SOut {
     if (layer > 1.5 && mat == MAT_CLOUD) {
         let d = normalize(s.a.xyz);
         var cc = cloud_colour(d, s.c.y) * (0.94 + 0.12 * rv) + tone_j;
-        c = mix(sky_color(d), cc, smoothstep(0.01, 0.12, d.y) * 0.85 + 0.15);
+        // thin cloud is a veil of colour, only the dense parts go to full white
+        let body = smoothstep(0.15, 0.7, s.c.x);
+        c = mix(sky_color(d), cc, (smoothstep(0.01, 0.12, d.y) * 0.85 + 0.15) * (0.5 + 0.5 * body));
     } else if (layer > 1.5) {
         let d = normalize(s.a.xyz);
         c = sky_with_clouds(d);
         // concentric light/dark rhythm in the swirls
         let ring = sin(dot(d, vec3(13.0, 29.0, 7.0)) + seed * 2.0);
-        c *= 0.97 + 0.07 * ring + tone_j;
-        if (ra < 0.12) {
-            c = mix(c, select(vec3(0.99, 0.95, 0.80), vec3(0.42, 0.56, 0.95), d.y > 0.4), 0.35);
-        } else if (ra < 0.18) {
-            c = mix(c, vec3(0.70, 0.64, 0.92), 0.3);
+        // (kept quiet: the clouds now carry most of the sky's movement)
+        c *= 0.985 + 0.03 * ring + tone_j * 0.5;
+        if (ra < 0.07) {
+            c = mix(c, select(vec3(0.99, 0.95, 0.80), vec3(0.42, 0.56, 0.95), d.y > 0.4), 0.16);
+        } else if (ra < 0.11) {
+            c = mix(c, vec3(0.70, 0.64, 0.92), 0.14);
         }
     } else if (mat == MAT_WATER) {
         let depth = s.d.w;
@@ -516,36 +524,59 @@ fn vs_cloud(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let r4 = hash_f(pcg(h0 + 4u));
     let r5 = hash_f(pcg(h0 + 5u));
     let q = (vec2<f32>(ci) + vec2(r0, r1)) * cs;
-    let dens = cloud_density(q, layer);
-    // overhead (estimated from the cell's height above the eye) keep nearly
-    // every cell, so the marks overlap into a soft body
+    // cheap rejects before any noise: below the horizon, or well behind the view
     let rel0 = vec3(q.x + off.x, hgt, q.y + off.y) - g.cam_pos.xyz;
-    let oh = smoothstep(0.14, 0.6, rel0.y / length(rel0));
-    if (dens < 0.04 || r2 > dens * mix(1.6, 3.5, oh)) {
+    let dist0 = length(rel0);
+    let el0 = rel0.y / dist0;
+    if (el0 < 0.012 || dot(rel0, g.cam_fwd.xyz) < -0.4 * dist0 || dist0 > 3300.0) {
+        return offscreen();
+    }
+    let dens = cloud_density(q, layer);
+    let oh = smoothstep(0.14, 0.6, el0);
+    if (dens < 0.08 || r2 > dens * mix(1.6, 2.6, oh)) {
         return offscreen();
     }
     let wp = vec3(q.x + off.x, hgt + (r3 - 0.5) * cs * 0.5, q.y + off.y);
     let rel = wp - g.cam_pos.xyz;
     let dist = length(rel);
     let d = rel / dist;
-    if (d.y < 0.012) {
-        return offscreen();
-    }
-    let lit = 1.0 - 0.55 * cloud_density(q + normalize(g.sun.xz) * cs * 2.0, layer);
-    // marks run along the wind, loosely
+    // the cloud's shape: marks wrap around it along its contours (like a
+    // painter modelling a cumulus), and its sun side is lit
+    let e = cs * 1.5;
+    let gx = cloud_density(q + vec2(e, 0.0), layer) - dens;
+    let gz = cloud_density(q + vec2(0.0, e), layer) - dens;
+    let grad = vec2(gx, gz) / e;
+    let sun_xz = normalize(g.sun.xz);
+    let lit = clamp(1.0 - 0.55 * (dens + dot(grad, sun_xz) * cs * 2.0), 0.0, 1.0);
     let wdir = normalize(select(vec2(0.8, 0.6), vec2(0.95, 0.31), layer == 1u));
-    let a = (r4 - 0.5) * 0.6;
-    let t2 = vec3(wdir.x * cos(a) - wdir.y * sin(a), 0.0, wdir.x * sin(a) + wdir.y * cos(a));
-    let len = cs * mix(1.2, 1.8, r5) * select(1.0, 1.4, layer == 1u);
+    var along = wdir;
+    let gl = length(grad);
+    if (gl > 1e-5) {
+        var ct = vec2(-grad.y, grad.x) / gl;
+        if (dot(ct, wdir) < 0.0) {
+            ct = -ct;
+        }
+        along = normalize(mix(wdir, ct, smoothstep(0.1, 0.6, gl * cs * 4.0) * 0.85));
+    }
+    let a = (r4 - 0.5) * 0.7;
+    let t2 = vec3(along.x * cos(a) - along.y * sin(a), 0.0, along.x * sin(a) + along.y * cos(a));
+    let len = cs * mix(1.3, 2.0, r5) * select(1.0, 1.4, layer == 1u);
     var s: SIn;
-    // overhead marks would be huge: cap their angular size, keep them soft
-    // overhead: bigger, rounder, softer marks that overlap (no spiky shards)
-    s.a = vec4(d, min(len / dist * (1.0 + 0.5 * oh), mix(0.11, 0.26, oh)));
-    s.b = vec4(t2, mix(select(0.62, 0.36, layer == 1u), 0.72, oh) * mix(0.8, 1.2, r0));
+    // overhead marks would be huge: cap their angular size; they stay long
+    // brush marks (not round dabs), so overhead clouds read as painted too
+    s.a = vec4(d, min(len / dist, mix(0.2, 0.15, oh)));
+    s.b = vec4(t2, mix(select(0.6, 0.36, layer == 1u), 0.52, oh) * mix(0.8, 1.2, r0));
     s.c = vec4(dens, lit, f32(layer), fract(r3 * 7.13 + r5));
-    s.d = vec4(MAT_CLOUD, 2.0, select(0.0, 4.0, r4 < mix(0.6, 1.0, oh)), 0.0);
+    var mask = select(0.0, 4.0, r4 < 0.4);          // low on the horizon: some puffs
+    if (oh > 0.5) {
+        mask = select(0.0, 4.0, r4 < 0.25);          // overhead: soft loaded strokes
+    }
+    if (layer == 1u && r4 > 0.6) {
+        mask = 5.0;                                  // high wisps: hooks
+    }
+    s.d = vec4(MAT_CLOUD, 2.0, mask, 0.0);
     var o = stroke_body(vi, s, 4u);
-    o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.04, 0.3, dens) * (1.0 - 0.8 * oh);
+    o.alpha *= smoothstep(0.012, 0.06, d.y) * (1.0 - smoothstep(2200.0, 3200.0, dist)) * smoothstep(0.1, 0.45, dens) * mix(0.9, 0.7, oh) * mix(1.0, 0.75, smoothstep(0.08, 0.3, el0) * (1.0 - oh));
     return o;
 }
 
@@ -765,10 +796,9 @@ struct FIn {
 
 @vertex
 fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
-    // a triangle list, six vertices per mark (a strip would join the cards)
-    let k = vi / 6u;
-    let c6 = vi % 6u;
-    let corner = select(select(c6, 2u, c6 == 3u), select(1u, 3u, c6 == 5u), c6 >= 4u);
+    // indexed: four corners per mark (see the flora index buffer)
+    let k = vi / 4u;
+    let corner = vi % 4u;
     let base = f.a.xyz;
     let H = f.a.w;
     let kind = f.b.x;
@@ -905,13 +935,16 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
         }
     } else {
         // frailejón: a shaggy column of old leaves under a silver rosette
-        let ntr = max(3.0, st * 0.45);
+        // far away there are few marks: one for the column, the rest mostly
+        // for the silver rosette (what you see of a frailejón from afar)
+        let ncol = select(2.0, 1.0, st < 12.0);
+        let ntr = ncol + floor(st * select(0.38, 0.2, st < 12.0));
         let top = vec3(0.0, 0.84 * H, 0.0);
-        if (fk < 2.0) {
+        if (fk < ncol) {
             // the column itself: one or two broad marks so it never reads as
             // a few loose sticks
             let side = vec3(-to_c.z, 0.0, to_c.x) / max(length(to_c.xz), 1e-3);
-            pl = vec3(0.0, 0.42 * H, 0.0) + side * (fk - 0.5) * 0.12;
+            pl = vec3(0.0, 0.42 * H, 0.0) + side * (fk - 0.5) * 0.12 * (ncol - 1.0);
             nrm = normalize(vec3(to_c.x, 0.0, to_c.z) + vec3(0.0, 1e-3, 0.0));
             dir = vec3(0.0, 1.0, 0.0);
             len = 0.86 * H;
@@ -950,7 +983,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
             pl = top + v * ll * 0.55;
             nrm = normalize(v + vec3(0.0, 0.6, 0.0));
             dir = v;
-            len = ll * min(grow, 2.2);
+            len = ll * min(grow, 3.0);
             ratio = 0.42;
             mask = select(MASK_TAPER_F, 0.0, r4 < 0.5);
             extra = 12.0;
@@ -964,6 +997,9 @@ fn vs_flora(@builtin(vertex_index) vi: u32, f: FIn) -> SOut {
     s.c = vec4(nrm, fract(r5 * 0.999 + 0.0005) + dark);
     s.d = vec4(mat, 1.0, mask, extra);
     var o = stroke_body(corner, s, 3u);
-    o.alpha *= clamp(st - fk, 0.0, 1.0);
+    // the last mark comes in gradually, and plants fade out at the edge of
+    // the range drawn (forest canopy dabs carry on beyond it)
+    let range = select(420.0, 160.0, kind > 1.5);
+    o.alpha *= clamp(st - fk, 0.0, 1.0) * (1.0 - smoothstep(range * 0.86, range, dist));
     return o;
 }

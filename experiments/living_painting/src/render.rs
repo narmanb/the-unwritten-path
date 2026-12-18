@@ -44,6 +44,8 @@ pub struct Settings {
     pub motion: bool,
     pub finishing: bool,
     pub overlay: bool,
+    /// a small frames-per-second counter in the corner
+    pub show_fps: bool,
     /// animation strength indices into ANIM_LEVELS: wind, sky, float, brush, clouds
     pub anim: [usize; 5],
     /// GPU-generated small marks on the ground near the camera
@@ -59,7 +61,7 @@ pub const ANIM_NAMES: [&str; 5] = ["Wind", "Sky", "Float", "Brush", "Clouds"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, anim: [2, 2, 2, 2, 2], near_detail: true, cloud_cover: 2 }
+        Self { res_index: 4, quality: 1, view: View::Painting, layers: 3, motion: true, finishing: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], near_detail: true, cloud_cover: 2 }
     }
 }
 

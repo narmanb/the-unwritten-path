@@ -65,6 +65,7 @@ pub enum Action {
     CycleRes(i32),
     CycleQuality,
     ToggleOverlay,
+    ToggleFps,
     NextViewpoint,
     Reset,
     TogglePause,
@@ -237,6 +238,10 @@ impl Game {
             }
             Action::ToggleOverlay => {
                 s.overlay = !s.overlay;
+                return;
+            }
+            Action::ToggleFps => {
+                s.show_fps = !s.show_fps;
                 return;
             }
             Action::NextViewpoint => {
@@ -458,6 +463,16 @@ impl Game {
             }
         }
 
+        if self.settings.show_fps && !self.settings.overlay {
+            // just the frame rate, small, in the top-left corner
+            let (fps, _, _) = self.frame_summary();
+            let l = format!("{fps:.0} FPS");
+            let ts = (scale * 0.8).floor().max(2.0);
+            let lw = UiBuilder::text_width(&l, ts) + 6.0 * ts;
+            ui.rect(sl + pad * 0.5, st + pad * 0.5, lw, 11.0 * ts, [0.0, 0.0, 0.0, 0.55]);
+            ui.text(sl + pad * 0.5 + 3.0 * ts, st + pad * 0.5 + 2.0 * ts, &l, ts, text_c);
+        }
+
         if self.settings.overlay {
             let (fps, avg, p95) = self.frame_summary();
             let s = &self.last_stats;
@@ -497,6 +512,7 @@ impl Game {
                 (format!("Cloud cover: {}", CLOUD_NAMES[self.settings.cloud_cover]), Action::CycleCloudCover),
                 (format!("Resolution: {}p", RES_PRESETS[self.settings.res_index]), Action::CycleRes(1)),
                 (format!("Quality: {}", QUALITY_NAMES[self.settings.quality]), Action::CycleQuality),
+                (format!("FPS counter: {}", on_off(self.settings.show_fps)), Action::ToggleFps),
                 (format!("Timing overlay: {}", on_off(self.settings.overlay)), Action::ToggleOverlay),
                 (format!("Frame cap: {}", FRAME_CAPS[self.frame_cap].1), Action::CycleFrameCap),
                 (format!("Viewpoint: {}", viewpoints()[self.viewpoint].name), Action::NextViewpoint),

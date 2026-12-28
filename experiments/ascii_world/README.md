@@ -36,6 +36,15 @@ piece, so it keeps its shape as you walk towards it.
 The Android build is `.github/workflows/android-ascii-world.yml`
 (`com.unwrittenpath.asciiworld`, installs beside the other apps).
 
+## Telling things apart on black
+
+- **Trees**: a larger tree dims the plants behind it in the cells just outside
+  its outline (`fs_flora_shade`, each cell once, by stencil). Greens vary a
+  little per tree, and trees dim with distance.
+- **Castle**: from afar only its shapes are drawn (battlements, sides, light
+  and shade); stones take over patch by patch as they grow larger than a
+  character. What stands behind it is dimmed a little (`castle_hush`).
+
 ## Not verified here
 
 Captures use a software Vulkan driver. Frame rate, heat and how the motion

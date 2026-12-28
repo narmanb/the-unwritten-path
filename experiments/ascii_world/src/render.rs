@@ -279,6 +279,7 @@ pub struct Renderer {
     cells_pipe: wgpu::RenderPipeline,
     grass_pipe: wgpu::RenderPipeline,
     flora_pipe: wgpu::RenderPipeline,
+    shade_pipe: wgpu::RenderPipeline,
     present_pipe: wgpu::RenderPipeline,
     ui_pipe: wgpu::RenderPipeline,
     flora_buf: wgpu::Buffer,
@@ -306,7 +307,7 @@ pub struct Renderer {
 const CELL_FMT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// full precision: characters are tied to world positions computed from it
 const FACTS_FMT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-const DEPTH_FMT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const DEPTH_FMT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 fn shader(device: &wgpu::Device, label: &str, parts: &[&str]) -> wgpu::ShaderModule {
     let src: String = parts.concat();
@@ -655,10 +656,28 @@ impl Renderer {
         });
         let flora_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         let flora_layout = [Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<FloraInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &flora_attrs })];
+        // stencil: 1 = a plant's character, 2 = already in another's shadow
         let mk_cells = |vs: &str, fs: &str| {
             let full = vs == "vs_full";
+            let shade = fs == "fs_flora_shade";
+            let face = wgpu::StencilFaceState {
+                compare: if shade { wgpu::CompareFunction::Equal } else { wgpu::CompareFunction::Always },
+                pass_op: if shade {
+                    wgpu::StencilOperation::IncrementClamp
+                } else if vs == "vs_flora" {
+                    wgpu::StencilOperation::Replace
+                } else {
+                    wgpu::StencilOperation::Keep
+                },
+                ..Default::default()
+            };
+            // the shadow multiplies the ink colour and keeps the character
+            let dim = wgpu::BlendState {
+                color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add },
+                alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            };
             // grass keeps the paper colour of the ground it grows on
-            let paper_mask = if vs == "vs_grass" { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+            let paper_mask = if vs == "vs_grass" || shade { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&ascii_layout),
@@ -666,9 +685,9 @@ impl Renderer {
                 primitive: wgpu::PrimitiveState { topology: if full { wgpu::PrimitiveTopology::TriangleList } else { wgpu::PrimitiveTopology::TriangleStrip }, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FMT,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(!shade),
                     depth_compare: Some(if full { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::Less }),
-                    stencil: Default::default(),
+                    stencil: wgpu::StencilState { front: face, back: face, read_mask: 0xff, write_mask: 0xff },
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
@@ -676,7 +695,7 @@ impl Renderer {
                     module: &ascii_mod,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(CELL_FMT.into()), Some(wgpu::ColorTargetState { format: CELL_FMT, blend: None, write_mask: paper_mask })],
+                    targets: &[Some(wgpu::ColorTargetState { format: CELL_FMT, blend: shade.then_some(dim), write_mask: wgpu::ColorWrites::ALL }), Some(wgpu::ColorTargetState { format: CELL_FMT, blend: None, write_mask: paper_mask })],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -685,6 +704,7 @@ impl Renderer {
         let cells_pipe = mk_cells("vs_full", "fs_cells");
         let grass_pipe = mk_cells("vs_grass", "fs_grass");
         let flora_pipe = mk_cells("vs_flora", "fs_flora");
+        let shade_pipe = mk_cells("vs_flora", "fs_flora_shade");
 
         let present_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&present_bgl)], immediate_size: 0 });
         let present_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -735,6 +755,7 @@ impl Renderer {
             cells_pipe,
             grass_pipe,
             flora_pipe,
+            shade_pipe,
             present_pipe,
             ui_pipe,
             flora_buf,
@@ -1006,7 +1027,7 @@ impl Renderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &targets.depth_view,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: None,
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
                 }),
                 timestamp_writes: self.timer.as_ref().map(|t| t.writes(2)),
                 occlusion_query_set: None,
@@ -1020,7 +1041,12 @@ impl Renderer {
                 if self.flora_count > 0 {
                     pass.set_pipeline(&self.flora_pipe);
                     pass.set_vertex_buffer(0, self.flora_buf.slice(..));
+                    pass.set_stencil_reference(1);
                     pass.draw(0..4, 0..self.flora_count);
+                    if settings.black {
+                        pass.set_pipeline(&self.shade_pipe);
+                        pass.draw(0..4, 0..self.flora_count);
+                    }
                 }
                 if settings.grass {
                     pass.set_pipeline(&self.grass_pipe);

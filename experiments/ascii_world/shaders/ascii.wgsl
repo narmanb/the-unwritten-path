@@ -50,6 +50,7 @@ const C_BACK: u32 = 92u;
 const C_CARET: u32 = 94u;
 const C_UNDER: u32 = 95u;
 const C_TICK: u32 = 96u;
+const C_N: u32 = 110u;
 const C_O: u32 = 111u;
 const C_V: u32 = 118u;
 const C_W: u32 = 119u;
@@ -314,6 +315,27 @@ fn ink_masonry(h: Hit, p: vec3<f32>, col: vec3<f32>, foot: f32, c: vec2<f32>) ->
         o.ch = select(C_SPACE, C_DOT, whash(p, lod2(foot) * 2.0, 2) > 0.6);
         return o;
     }
+    // from afar the stones are smaller than a character: only the shapes are
+    // drawn. Coming closer, stones take over patch by patch
+    if (g.s.x > 0.5 && whash(p, 2.0, 11) < smoothstep(0.55, 1.15, foot)) {
+        let ci = vec2<i32>(c);
+        let rl = fact(ci - vec2(1, 0), 1);
+        let rr = fact(ci + vec2(1, 0), 0);
+        let ru = fact(ci - vec2(0, 1), 2);
+        let gap = 2.2;
+        o.fg = bright(col, 1.0);
+        if (ru.z != h.id || ru.x > h.t + gap) {
+            o.ch = C_N;                  // battlements
+        } else if (rl.z != h.id || rl.x > h.t + gap || rr.z != h.id || rr.x > h.t + gap) {
+            o.ch = C_BAR;                // sides of towers and walls
+        } else {
+            let lk = light_k(MAT_CASTLE, p, h.n);
+            // stone tones first, then only light and shade
+            o.ch = select(C_SPACE, select(C_COLON, C_H, lk > 0.5), foot > 1.7);
+            o.fg = bright(col, 0.78);
+        }
+        return o;
+    }
     let q = p - g.castle_c.xyz;
     let hb = max(lod2(foot * 3.2), 0.5);
     let wb = hb * 2.0;
@@ -547,6 +569,17 @@ fn neon(c: vec3<f32>, v: f32) -> vec3<f32> {
     return clamp(mix(vec3(lum(h)), h, 1.35), vec3(0.0), vec3(1.0)) * clamp(v, 0.0, 1.0);
 }
 
+// What stands behind the castle, seen from afar, is dimmed a little so the
+// castle reads without being brighter itself. 1 = untouched.
+fn castle_hush(p: vec3<f32>, t: f32) -> f32 {
+    let to = g.castle_c.xyz + vec3(0.0, 8.0, 0.0) - g.cam_pos.xyz;
+    let d = length(to);
+    let rd = (p - g.cam_pos.xyz) / max(t, 0.1);
+    let off = length(cross(to, rd));
+    let behind = smoothstep(d + 8.0, d + 40.0, t) * step(0.0, dot(to, rd));
+    return 1.0 - 0.32 * behind * smoothstep(35.0, 70.0, d) * (1.0 - smoothstep(20.0, 58.0, off));
+}
+
 fn on_black(i: Ink, hm: f32, t: f32) -> Ink {
     let mat = select(hm, i.m, i.m > 0.5);
     var o = i;
@@ -574,6 +607,11 @@ fn on_black(i: Ink, hm: f32, t: f32) -> Ink {
         o.fg = neon(i.bg, 0.46 + 0.7 * l);
     } else {
         o.fg = neon(i.fg, 0.30 + 1.0 * lum(i.fg));
+    }
+    if (mat == MAT_CASTLE) {
+        // a shade warmer and lighter than the violet rock behind it
+        let far_c = smoothstep(30.0, 80.0, t);
+        o.fg = min(o.fg * mix(vec3(1.0), vec3(1.10, 1.0, 0.86), far_c), vec3(1.0));
     }
     o.bg = NIGHT;
     return o;
@@ -686,6 +724,9 @@ fn fs_cells(@builtin(position) pos: vec4<f32>) -> CellOut {
     }
     if (g.s.x > 0.5) {
         o = on_black(o, near.mat, near.t);
+        if (near.mat != MAT_SKY && near.mat != MAT_CASTLE && near.mat != MAT_ROOF) {
+            o.fg *= castle_hush(pn, near.t);
+        }
     }
     var out: CellOut;
     if (g.q.w > 1.5) {
@@ -954,7 +995,7 @@ fn vs_flora(@builtin(vertex_index) vi: u32, v: FloraIn) -> Obj {
     let lean = wv * v.a.w * stiff * dot(vec3(0.8, 0.0, 0.6), g.cam_right.xyz) / cw;
     let shear = floor(up.x) - foot_c.x;
     let ext = half_w + ceil(abs(lean)) + 1.0;
-    let lo = vec2(foot_c.x + min(shear, 0.0) - ext, foot_c.y - rows + 1.0);
+    let lo = vec2(foot_c.x + min(shear, 0.0) - ext, foot_c.y - rows);
     let hi = vec2(foot_c.x + max(shear, 0.0) + ext + 1.0, foot_c.y + 1.0);
     if (hi.x < 0.0 || lo.x > g.res.x || hi.y < 0.0 || lo.y > g.res.y) {
         return cull();
@@ -1135,24 +1176,48 @@ fn frailejon(x: f32, y: f32, rows: f32, hw: f32, seed: u32, sun: f32) -> Leaf {
     return l;
 }
 
-@fragment
-fn fs_flora(i: Obj) -> ObjOut {
-    let c = floor(i.pos.xy);
+// the character a plant has in cell x, y (0 at the foot), if any
+fn leaf_at(i: Obj, c: vec2<f32>) -> Leaf {
     let rows = i.ends.y - i.ends.w + 1.0;
     let y = i.ends.y - c.y;
+    if (y < 0.0 || y >= rows) {
+        return Leaf(0u, 0.5, false);
+    }
     let v = (y + 0.5) / rows;
     let shift = floor((i.ends.z - i.ends.x) * v + i.col.a * v * v + 0.5);
     let x = c.x - i.ends.x - shift;
-    let kind = i.info.y;
     let seed = u32(i.info.x * 65535.0);
-    var l: Leaf;
-    if (kind < 0.5) {
-        l = conifer(x, y, rows, i.info.w, seed, i.hue.a);
-    } else if (kind < 1.5) {
-        l = aspen(x, y, rows, i.info.w, seed, i.hue.a, g.anim.x * min(g.sun.w, 2.0));
-    } else {
-        l = frailejon(x, y, rows, i.info.w, seed, i.hue.a);
+    if (i.info.y < 0.5) {
+        return conifer(x, y, rows, i.info.w, seed, i.hue.a);
+    } else if (i.info.y < 1.5) {
+        return aspen(x, y, rows, i.info.w, seed, i.hue.a, g.anim.x * min(g.sun.w, 2.0));
     }
+    return frailejon(x, y, rows, i.info.w, seed, i.hue.a);
+}
+
+// Soft shadow a plant casts on the plants behind it, in the cells just
+// outside its outline. Drawn after all plants; it only dims characters that
+// belong to a plant farther away, and each cell once (stencil).
+@fragment
+fn fs_flora_shade(i: Obj) -> ObjOut {
+    let c = floor(i.pos.xy);
+    // small far trees cast none, or the shadow would swallow their neighbours
+    let size = smoothstep(6.0, 20.0, i.ends.y - i.ends.w + 1.0);
+    if (g.s.x < 0.5 || size <= 0.0 || leaf_at(i, c).ch != 0u) {
+        discard;
+    }
+    let near = leaf_at(i, c + vec2(1.0, 0.0)).ch + leaf_at(i, c - vec2(1.0, 0.0)).ch + leaf_at(i, c + vec2(0.0, 1.0)).ch;
+    if (near == 0u) {
+        discard;
+    }
+    return ObjOut(vec4(vec3(mix(1.0, 0.42, size)), 1.0), vec4(1.0));
+}
+
+@fragment
+fn fs_flora(i: Obj) -> ObjOut {
+    let c = floor(i.pos.xy);
+    let kind = i.info.y;
+    let l = leaf_at(i, c);
     if (l.ch == 0u) {
         discard;
     }
@@ -1167,7 +1232,13 @@ fn fs_flora(i: Obj) -> ObjOut {
     let rd = normalize(i.col.xyz - g.cam_pos.xyz);
     let hz = haze(col, i.info.z, rd);
     if (g.s.x > 0.5) {
-        return ObjOut(vec4(neon(mix(col, hz, 0.6), 0.22 + 1.05 * l.k), enc(l.ch)), vec4(NIGHT, 1.0));
+        // each tree leans a little warmer or cooler and lighter or darker
+        // than its neighbours, and the forest dims with depth
+        let q = fract(i.info.x * 5.9);
+        let hue = mix(vec3(0.80, 0.97, 1.06), vec3(1.22, 1.04, 0.78), q);
+        let own = (0.84 + 0.30 * fract(i.info.x * 13.7)) * mix(1.0, 0.80, smoothstep(20.0, 260.0, i.info.z));
+        let v = (0.22 + 1.05 * l.k) * own * castle_hush(i.col.xyz, i.info.z);
+        return ObjOut(vec4(neon(mix(col, hz, 0.6) * hue, v), enc(l.ch)), vec4(NIGHT, 1.0));
     }
     return ObjOut(vec4(bright(hz, 1.22), enc(l.ch)), vec4(paper(haze(pal.s * 0.7 + col * 0.35, i.info.z, rd), 0.62), 1.0));
 }

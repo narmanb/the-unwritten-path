@@ -16,7 +16,7 @@ fn shaders_validate() {
     let scene = include_str!("../shaders/scene.wgsl");
     validate("facts", &[common, scene]);
     for style in 0..art_styles::render::STYLE_NAMES.len() {
-        let head = format!("const STYLE: u32 = {style}u;\n");
+        let head = art_styles::render::style_head(style);
         validate("styles", &[&head, common, scene, include_str!("../shaders/styles.wgsl")]);
         validate("finish", &[&head, common, scene, include_str!("../shaders/finish.wgsl")]);
     }

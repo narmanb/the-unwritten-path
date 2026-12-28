@@ -10,7 +10,7 @@ struct Globals {
     res: vec4<f32>,        // ray grid columns, rows, 1/columns, 1/rows
     sun: vec4<f32>,        // dir xyz, w = wind strength
     q: vec4<f32>,          // terrain steps, max distance, motion 0/1, view mode
-    s: vec4<f32>,          // unused, unused, linear output 0/1, reflections 0/1
+    s: vec4<f32>,          // key lines 0/1 (printed paper), unused, linear output 0/1, reflections 0/1
     arch_c: vec4<f32>,
     mono_c: vec4<f32>,
     castle_c: vec4<f32>,

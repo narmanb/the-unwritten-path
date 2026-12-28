@@ -51,11 +51,13 @@ fn fs_finish(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             }
         }
         col *= mix(vec3(1.0), vec3(0.50, 0.50, 0.62), clamp(s, 0.0, 1.0) * 0.85);
-    } else {
+    }
+    if (STYLE != 0u || PRINT) {
         // outline: how much of a small ring around this pixel is something else
         var width = 1.5;
         if (STYLE == 1u) { width = 2.1; }
         if (STYLE == 2u) { width = 1.25; }
+        if (PRINT) { width = 0.85; }
         let ro = g.cam_pos.xyz;
         let rd = cell_ray(pos.xy * g.ring.zw * g.res.xy);
         let near_t = min(me.y, 3000.0);
@@ -76,6 +78,7 @@ fn fs_finish(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (k > 0.5) { amt = max(amt, b.w); }
         }
         let l = smoothstep(1.0, 4.5, e) * mix(1.0, 0.62, smoothstep(60.0, 400.0, near_t));
+        if (PRINT) { col = mix(col, vec3(0.10, 0.15, 0.26), l * g.s.x * mix(0.72, 0.30, smoothstep(40.0, 500.0, near_t))); }
         if (STYLE == 1u) { col = mix(col, vec3(0.035, 0.035, 0.05), l); }
         if (STYLE == 2u) { col = mix(col, vec3(0.09, 0.12, 0.22), l * mix(0.92, 0.55, smoothstep(300.0, 2500.0, near_t))); }
         if (STYLE == 3u) { col = mix(col, vec3(0.10, 0.11, 0.15), l * mix(0.26, 0.86, clamp(amt, 0.0, 1.0)) * mix(1.0, 0.45, smoothstep(200.0, 1500.0, near_t))); }

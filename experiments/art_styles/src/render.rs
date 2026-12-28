@@ -9,7 +9,13 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-pub const STYLE_NAMES: [&str; 4] = ["Paper cutout", "Stained glass", "Woodblock", "Living ink"];
+pub const STYLE_NAMES: [&str; 5] = ["Paper cutout", "Stained glass", "Woodblock", "Living ink", "Printed paper"];
+
+/// Shader constants of a style. Printed paper is the paper cutout in the
+/// woodblock inks.
+pub fn style_head(style: usize) -> String {
+    format!("const STYLE: u32 = {}u;\nconst PRINT: bool = {};\n", style % 4, style == 4)
+}
 pub const QUALITY_NAMES: [&str; 3] = ["Low", "Medium", "High"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,6 +40,8 @@ pub struct Settings {
     pub style: usize,
     /// rays across the longer side of the screen
     pub trace_w: u32,
+    /// printed paper: thin dark lines around things
+    pub key_lines: bool,
     pub quality: usize,
     pub view: View,
     pub motion: bool,
@@ -57,7 +65,7 @@ pub const ANIM_NAMES: [&str; 5] = ["Wind", "Sky", "Float", "Water", "Clouds"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { style: 0, trace_w: 850, quality: 2, view: View::World, motion: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], grass: true, cloud_cover: 2, hide_hud: false }
+        Self { style: 0, trace_w: 850, key_lines: true, quality: 2, view: View::World, motion: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], grass: true, cloud_cover: 2, hide_hud: false }
     }
 }
 
@@ -718,7 +726,7 @@ impl Renderer {
         }
         let common = include_str!("../shaders/common.wgsl");
         let scene = include_str!("../shaders/scene.wgsl");
-        let head = format!("const STYLE: u32 = {style}u;\n");
+        let head = style_head(style);
         let paint = shader(device, "styles", &[&head, common, scene, include_str!("../shaders/styles.wgsl")]);
         let fin = shader(device, "finish", &[&head, common, scene, include_str!("../shaders/finish.wgsl")]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
@@ -930,7 +938,7 @@ impl Renderer {
             res: [cols as f32, rows as f32, 1.0 / cols as f32, 1.0 / rows as f32],
             sun: [sun.x, sun.y, sun.z, lv[0]],
             q: [qp.steps, qp.max_dist, if settings.motion { 1.0 } else { 0.0 }, view_mode],
-            s: [0.0, 0.0, if self.linear_out { 1.0 } else { 0.0 }, if qp.reflections { 1.0 } else { 0.0 }],
+            s: [if settings.key_lines { 1.0 } else { 0.0 }, 0.0, if self.linear_out { 1.0 } else { 0.0 }, if qp.reflections { 1.0 } else { 0.0 }],
             // .w slots carry the slow surreal motions: island bob (castle_c.w),
             // floating arch piece bob (mono_c.w), index of the island tree (arch_c.w)
             arch_c: [self.world_consts[0][0], self.world_consts[0][1], self.world_consts[0][2], self.world_consts[3][3] - 1.0],

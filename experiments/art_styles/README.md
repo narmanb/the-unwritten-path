@@ -1,8 +1,8 @@
 # Art styles (experiment)
 
-The same world as the other experiments, drawn in four styles that can be
-switched while walking: paper cutout, stained glass, woodblock print, and ink
-that paints itself. None of them filters a finished picture: rays find what
+The same world as the other experiments, drawn in five styles that can be
+switched while walking: paper cutout, stained glass, woodblock print, ink
+that paints itself, and printed paper. None of them filters a finished picture: rays find what
 each spot of the world is, and each style draws land, water, walls and plants
 its own way, with every mark placed in world space.
 
@@ -16,6 +16,9 @@ along the edges of objects) -> UI.
 - **Woodblock**: three flat inks per material, carved lines, a dark key block.
 - **Ink**: a map of where you have walked; colour spreads out from your path
   and climbs the trees.
+
+- **Printed paper**: the paper cutout in the woodblock inks, with carved needle
+  strokes and (`--lines 1`, the default) thin dark lines around things.
 
 ## Run
 

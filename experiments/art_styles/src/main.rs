@@ -44,9 +44,10 @@ mod headless {
         }
         settings.motion = opt(args, "--motion").map(|v| v != "0").unwrap_or(true);
         if let Some(c) = opt(args, "--style") {
-            // 0 paper, 1 glass, 2 woodblock, 3 ink
+            // 0 paper, 1 glass, 2 woodblock, 3 ink, 4 printed paper
             settings.style = c.parse().unwrap();
         }
+        settings.key_lines = opt(args, "--lines").map(|v| v != "0").unwrap_or(true);
         settings.grass = opt(args, "--grass").map(|v| v != "0").unwrap_or(true);
         if let Some(c) = opt(args, "--clouds") {
             settings.cloud_cover = c.parse().unwrap();

@@ -2,7 +2,8 @@
 // on a wall, or on a plant. Nothing here looks at a finished picture.
 // STYLE is prepended at build time: 0 paper cutout, 1 stained glass,
 // 2 woodblock print, 3 ink that paints itself. PRINT: cut sheets (style 0)
-// printed with the woodblock inks and carved marks.
+// printed with the woodblock inks and carved marks. BLOCK: the ink sketch
+// (style 3) that fills with woodblock colours where you have walked.
 
 @group(1) @binding(0) var facts: texture_2d<f32>;
 @group(1) @binding(1) var walked: texture_2d<f32>;
@@ -200,6 +201,15 @@ fn sheet_inks(mat: f32, kind: f32) -> Palette {
     return o;
 }
 
+fn block_inks(mat: f32, kind: f32) -> Palette {
+    if (BLOCK) {
+        var o = sheet_inks(mat, kind);
+        if (mat < 2.5 && kind < 0.5) { o.s = vec3(0.13, 0.42, 0.36); o.m = vec3(0.36, 0.63, 0.34); o.l = vec3(0.80, 0.80, 0.36); }
+        return o;
+    }
+    return wood_inks(mat, kind);
+}
+
 fn tone3(p: Palette, k: f32) -> vec3<f32> {
     if (k < 0.34) { return p.s; }
     if (k < 0.70) { return p.m; }
@@ -209,6 +219,7 @@ fn tone3(p: Palette, k: f32) -> vec3<f32> {
 // air between you and far things, in each style's own way
 fn air(c: vec3<f32>, t: f32, rd: vec3<f32>) -> vec3<f32> {
     let f = 1.0 - exp(-t / 520.0);
+    if (BLOCK) { return mix(c, vec3(0.74, 0.84, 0.87), 0.45 * f); }
     if (PRINT) { return mix(c, vec3(0.62, 0.78, 0.86), 0.52 * f); }
     if (STYLE == PAPER) { return mix(c, vec3(0.76, 0.80, 0.92), 0.70 * f); }
     if (STYLE == GLASS) { return mix(c, vec3(0.42, 0.40, 0.86), 0.45 * f); }
@@ -225,6 +236,24 @@ fn lit_glass(c: vec3<f32>, rd: vec3<f32>, key: f32, q: vec2<f32>, s: f32) -> vec
 }
 
 // watercolour on paper: thin, grainy, lighter than the pigment itself
+fn ink_wash(p: vec3<f32>) -> vec2<f32> {
+    if (BLOCK) { return vec2(0.0); }     // here the ink style only draws the blank sketch
+    return wash_at(p);
+}
+
+// woodblock colour soaking into the sketch: wet and thin at the front, with
+// a dark tide line, then full strength with a little pooling
+fn soak_in(sketch: vec3<f32>, print: vec3<f32>, p: vec3<f32>, t: f32) -> vec3<f32> {
+    let w = wash_at(p);
+    // the colour is brushed on wet: it pools in places and thins to paper in others
+    let thin = 0.13 + 0.17 * noise3(p * 0.16) + 0.10 * noise3(p * 0.55);
+    let wet = mix(print * 0.96, SHEET, clamp(thin, 0.0, 0.42));
+    // far country is already faintly tinted, so the world never looks empty
+    let far = 0.42 * smoothstep(90.0, 420.0, t);
+    let c = mix(sketch, wet, max(w.x, far));
+    return c * mix(vec3(1.0), vec3(0.62, 0.72, 0.84), w.y * 0.65);
+}
+
 fn washed(c: vec3<f32>, p: vec3<f32>, foot: f32, amt: vec2<f32>) -> vec3<f32> {
     let s = exp2(floor(log2(max(foot * 5.0, 0.004))));
     let grain = noise3(p / s) * 0.05;
@@ -239,12 +268,12 @@ fn washed(c: vec3<f32>, p: vec3<f32>, foot: f32, amt: vec2<f32>) -> vec3<f32> {
 
 fn level_of(h: f32) -> f32 { return 8.5 * log2(1.0 + max(h + 5.0, 0.0) / 9.0); }
 
-fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
+fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32, st: u32) -> vec3<f32> {
     let n = h.n;
     let reach = foot / max(abs(dot(n, rd)), 0.03);
     let lk = 0.5 + 0.55 * dot(n, g.sun.xyz);
     let sh = select(1.0, tree_shadow(p), max(abs(p.x), abs(p.z)) < 130.0);
-    if (STYLE == PAPER) {
+    if (st == PAPER) {
         // the land is a stack of cut sheets, one per height step
         let wob = 0.10 * noise3(vec3(p.x * 0.35, 1.0, p.z * 0.35)) + 0.22 * noise3(vec3(p.x * 0.07, 2.0, p.z * 0.07));
         let l = level_of(p.y) + wob;
@@ -279,7 +308,7 @@ fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         c = mix(c, vec3(1.0, 0.98, 0.93), 0.65 * line_w(dn, 0.7 * reach + 0.012, reach) * smoothstep(0.02, 0.08, slope));
         return c;
     }
-    if (STYLE == GLASS) {
+    if (st == GLASS) {
         let steep = n.y < 0.72;
         var ax = vec3(1.0, 0.0, 0.0);
         var ay = vec3(0.0, 0.0, 1.0);
@@ -300,8 +329,8 @@ fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         return mix(c, LEAD, line_w(s.edge, 0.035 * s.size + 0.5 * foot, reach));
     }
     let gd = ground_at(p, n);
-    if (STYLE == WOOD) {
-        let pal = wood_inks(MAT_GRASS, gd.kind);
+    if (st == WOOD) {
+        let pal = block_inks(MAT_GRASS, gd.kind);
         let nn = noise3(vec3(p.x * 0.09, 3.0, p.z * 0.09));
         var k = lk + 0.16 * nn;
         if (gd.kind < 0.5) { k = k - 0.10; }
@@ -329,7 +358,7 @@ fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         return c;
     }
     // ink
-    let w = wash_at(p);
+    let w = ink_wash(p);
     var c = ramp3(gd.pal.s, gd.pal.m, gd.pal.l, lk * mix(0.6, 1.0, sh) + 0.1);
     if (gd.kind < 0.5) { c = mix(c, flower_color(gd.flower.y), gd.flower.x * 0.35); }
     c = washed(c, p, foot, w);
@@ -344,7 +373,7 @@ fn paint_ground(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
     return c;
 }
 
-fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
+fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32, st: u32) -> vec3<f32> {
     let depth = max(p.y - terrain_h(p.xz), 0.0);
     let time = g.anim.z;
     let reach = foot / max(-rd.y, 0.02);
@@ -368,7 +397,7 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
     let f = ph - b;
     let hb = hash11(b * 2.31 + 9.0);
     let shore = depth < 0.10 + 0.05 * sin(time * 1.1 + p.x) + 0.01 * t;
-    if (STYLE == PAPER) {
+    if (st == PAPER) {
         var c = mix(vec3(0.25, 0.62, 0.80), vec3(0.10, 0.36, 0.68), clamp(depth / 2.5, 0.0, 1.0));
         if (PRINT) { c = mix(vec3(0.16, 0.56, 0.72), vec3(0.06, 0.29, 0.56), clamp(depth / 2.5, 0.0, 1.0)); }
         c = mix(c, vec3(0.62, 0.86, 0.93), 0.36 * mix(0.5, hb, room));
@@ -378,7 +407,7 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
         if (shore) { c = vec3(0.95, 0.98, 0.98); }
         return c;
     }
-    if (STYLE == GLASS) {
+    if (st == GLASS) {
         // long pieces lying across the view of the waves
         let q = vec3(v * 0.38, 0.0, u + 0.25 * sin(v * 0.6 + time * 0.5));
         let s = shards(vec3(q.x, 0.0, q.z), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), t, 0.42, 0.075, 0.6);
@@ -389,7 +418,7 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
         c = lit_glass(c, rd, 0.4 + 0.4 * tw, q.xz, 1.0);
         return mix(c, LEAD, line_w(s.edge, 0.035 * s.size + 0.5 * foot, reach));
     }
-    if (STYLE == WOOD) {
+    if (st == WOOD) {
         let far = smoothstep(4.0, 90.0, t);
         var c = mix(vec3(0.16, 0.36, 0.56), vec3(0.60, 0.75, 0.76), far);
         c = mix(c, vec3(0.13, 0.27, 0.45), 0.4 * mir);
@@ -401,7 +430,7 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
         if (shore) { c = vec3(0.95, 0.94, 0.87); }
         return c;
     }
-    let w = wash_at(p);
+    let w = ink_wash(p);
     var c = mix(vec3(0.42, 0.70, 0.80), vec3(0.16, 0.40, 0.64), clamp(depth / 2.5, 0.0, 1.0));
     c = mix(c, c * 0.62, 0.45 * mir);
     c = washed(c, vec3(p.x, u, p.z), foot, w);
@@ -411,7 +440,7 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32) -> vec3<f32> {
 }
 
 // walls, rock, crowns, bushes: everything that isn't land or water
-fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
+fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32, st: u32) -> vec3<f32> {
     let n = h.n;
     let mat = h.mat;
     let leafy = mat == MAT_FOLIAGE || mat == MAT_BUSH;
@@ -428,7 +457,7 @@ fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         k += 0.16 * noise3(p * vec3(0.8, 1.8, 0.8));
     }
     let q = p - select(vec3(0.0), g.castle_c.xyz, built);
-    if (STYLE == PAPER) {
+    if (st == PAPER) {
         let steps = select(3.0, 4.0, leafy);
         let v = clamp(k, 0.0, 0.999) * steps;
         let b = floor(v);
@@ -445,7 +474,7 @@ fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         }
         return c;
     }
-    if (STYLE == GLASS) {
+    if (st == GLASS) {
         var ax = vec3(1.0, 0.0, 0.0);
         var ay = vec3(0.0, 1.0, 0.0);
         if (abs(n.y) > 0.75) { ay = vec3(0.0, 0.0, 1.0); }
@@ -470,8 +499,8 @@ fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         c = lit_glass(c, rd, key, vec2(dot(q, ax), dot(q, ay)), sz);
         return mix(c, LEAD, line_w(e, 0.03 * sz + 0.6 * foot, foot));
     }
-    if (STYLE == WOOD) {
-        let wp = wood_inks(mat, 0.0);
+    if (st == WOOD) {
+        let wp = block_inks(mat, 0.0);
         var c = tone3(wp, k);
         if (mat == MAT_CASTLE && n.y < 0.6) {
             let s = stones(q, n, 0.55, foot);
@@ -487,7 +516,7 @@ fn paint_thing(h: Hit, p: vec3<f32>, rd: vec3<f32>, foot: f32) -> vec3<f32> {
         }
         return c;
     }
-    let w = wash_at(p);
+    let w = ink_wash(p);
     var c = washed(ramp3(pal.s, pal.m, pal.l, k + 0.08), p, foot, w);
     if (mat == MAT_CASTLE && n.y < 0.6) {
         let s = stones(q, n, 0.55, foot);
@@ -511,12 +540,12 @@ fn cover_at(rd: vec3<f32>, l: u32, shift: vec2<f32>) -> f32 {
     return cloud_density(g.cam_pos.xz + rd.xz * t - cloud_offset(l) + shift, l) * exp(-t / 3800.0);
 }
 
-fn paint_sky(rd: vec3<f32>) -> vec3<f32> {
+fn paint_sky(rd: vec3<f32>, st: u32) -> vec3<f32> {
     let y = max(rd.y, 0.0);
     let sd = max(dot(rd, g.sun.xyz), 0.0);
     let ang = acos(min(sd, 1.0));
     let e = px_ang();
-    if (STYLE == PAPER) {
+    if (st == PAPER) {
         let az = atan2(rd.x, rd.z);
         let v = y * 9.0 + 0.22 * sin(az * 9.0) + 0.12 * sin(az * 23.0 + 1.0);
         let b = min(floor(v), 6.0);
@@ -548,7 +577,7 @@ fn paint_sky(rd: vec3<f32>) -> vec3<f32> {
         }
         return c;
     }
-    if (STYLE == GLASS) {
+    if (st == GLASS) {
         // pieces on a dome, long rays around the sun
         let sx = normalize(cross(vec3(0.0, 1.0, 0.0), g.sun.xyz));
         let sy = cross(g.sun.xyz, sx);
@@ -577,7 +606,7 @@ fn paint_sky(rd: vec3<f32>) -> vec3<f32> {
         c = sat(c, 1.25) * (0.80 + 0.34 * key + 0.05 * noise3(rd * 40.0) + 0.35 * exp(-ang * 3.0));
         return mix(c, LEAD, line_w(max(ed, 0.0), 1.8 * e, e));
     }
-    if (STYLE == WOOD) {
+    if (st == WOOD) {
         // wiped gradation: indigo at the top, paper, warm at the horizon
         let grain = 0.5 * noise3(vec3(atan2(rd.x, rd.z) * 3.0, rd.y * 90.0, 1.0)) + 0.5 * noise3(vec3(atan2(rd.x, rd.z) * 5.0, rd.y * 260.0, 2.0));
         var c = mix(vec3(0.93, 0.70, 0.52), vec3(0.94, 0.89, 0.76), smoothstep(0.0, 0.13, y));
@@ -670,7 +699,9 @@ fn fs_paint(@builtin(position) pos: vec4<f32>) -> PaintOut {
     var o: PaintOut;
     let foot = h.t * px_ang();
     if (h.mat == MAT_SKY) {
-        o.col = vec4(paint_sky(rd), 1.0);
+        var sky = paint_sky(rd, STYLE);
+        if (BLOCK) { sky = mix(sky, paint_sky(rd, WOOD), 0.35 + 0.65 * smoothstep(-4.0, 20.0, soaked(ro))); }
+        o.col = vec4(sky, 1.0);
         o.info = vec4(1.0, 60000.0, 1.0, 0.0);
         o.depth = 1.0;
         return o;
@@ -680,7 +711,8 @@ fn fs_paint(@builtin(position) pos: vec4<f32>) -> PaintOut {
     var id = 2.0;
     var facing = max(abs(dot(h.n, rd)), 0.02);
     if (h.mat == MAT_WATER) {
-        c = paint_water(p, rd, h.t, foot);
+        c = paint_water(p, rd, h.t, foot, STYLE);
+        if (BLOCK) { c = soak_in(c, paint_water(p, rd, h.t, foot, WOOD), p, h.t); }
         id = 3.0;
     } else if (h.mat == MAT_PLAIN) {
         c = select(vec3(0.72, 0.72, 0.86), vec3(0.55, 0.52, 0.90), STYLE == GLASS);
@@ -688,9 +720,11 @@ fn fs_paint(@builtin(position) pos: vec4<f32>) -> PaintOut {
         if (STYLE == WOOD) { c = vec3(0.66, 0.74, 0.76); }
         id = 4.0;
     } else if (h.id < 0.0) {
-        c = paint_ground(h, p, rd, foot);
+        c = paint_ground(h, p, rd, foot, STYLE);
+        if (BLOCK) { c = soak_in(c, paint_ground(h, p, rd, foot, WOOD), p, h.t); }
     } else {
-        c = paint_thing(h, p, rd, foot);
+        c = paint_thing(h, p, rd, foot, STYLE);
+        if (BLOCK) { c = soak_in(c, paint_thing(h, p, rd, foot, WOOD), p, h.t); }
         id = 10.0 + h.id * 4.0 + select(0.0, 1.0, h.mat == MAT_ROOF || h.mat == MAT_BARK);
         if (h.mat == MAT_CASTLE && h.n.y > 0.7) { id += 2.0; }
     }
@@ -797,7 +831,9 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     var amt = 1.0;
     if (STYLE == INK) {
         amt = wash_at(p).x;
-        gc = mix(mix(SHEET, SUMI, 0.22), mix(SUMI, gc * 0.75, 0.55), amt);
+        var full = mix(SUMI, gc * 0.75, 0.55);
+        if (BLOCK) { full = select(vec3(0.05, 0.27, 0.25), vec3(0.50, 0.68, 0.24), r1 > 0.55); }
+        gc = mix(mix(SHEET, SUMI, 0.22), full, amt);
     }
     o.col = vec4(air(gc, dist, vec3(0.0)), lean);
     var hue = flower_color(fl.y);
@@ -1032,7 +1068,11 @@ fn fs_flora(i: Obj) -> PaintOut {
     let foot = i.col.xyz;
     var c: vec3<f32>;
     var amt = 1.0;
-    if (STYLE == PAPER) {
+    // the ink climbs a tree from its foot
+    let climb = bleed(foot) + 3.0 - i.uv.y * 0.45 + 1.6 * noise3(vec3(x * 14.0, y * 9.0, seed * 30.0));
+    var st = STYLE;
+    if (BLOCK && climb > 1.0) { st = WOOD; }
+    if (st == PAPER) {
         if (PRINT) {
             pal = sheet_inks(select(MAT_FOLIAGE, MAT_BARK, l.bark), 0.0);
             if (!l.bark) { pal.s = vec3(0.03, 0.21, 0.27); pal.m = vec3(0.07, 0.38, 0.31); pal.l = vec3(0.42, 0.62, 0.26); }
@@ -1049,7 +1089,7 @@ fn fs_flora(i: Obj) -> PaintOut {
         }
         c *= 1.0 - 0.42 * l.shade * big;
         c = mix(c, vec3(1.0, 0.98, 0.9), 0.35 * big * (1.0 - smoothstep(0.8 * px, 1.7 * px, l.edge)) * step(l.low, 0.6));
-    } else if (STYLE == GLASS) {
+    } else if (st == GLASS) {
         // each tier is cut again into a few panes
         var side = floor(x / 0.055 + 0.5 + 0.8 * (y - 0.5));
         var e2 = abs(fract(x / 0.055 + 0.5 + 0.8 * (y - 0.5)) - 0.5);
@@ -1060,10 +1100,11 @@ fn fs_flora(i: Obj) -> PaintOut {
         c = lit_glass(c, normalize(foot + vec3(0.0, i.uv.y, 0.0) - g.cam_pos.xyz), key, vec2(x, y), 0.15);
         let e = min(l.edge, pe);
         c = mix(c, LEAD, mix(0.25, 1.0, big) * (1.0 - smoothstep(0.0022 + 0.5 * px, 0.0022 + 1.4 * px, e)));
-    } else if (STYLE == WOOD) {
-        var wp = wood_inks(select(MAT_FOLIAGE, MAT_BARK, l.bark), 0.0);
+    } else if (st == WOOD) {
+        var wp = block_inks(select(MAT_FOLIAGE, MAT_BARK, l.bark), 0.0);
+        if (BLOCK && !l.bark) { wp.s = vec3(0.03, 0.21, 0.27); wp.m = vec3(0.08, 0.40, 0.32); wp.l = vec3(0.42, 0.62, 0.26); }
         if (kind > 0.5 && !l.bark) {
-            if (fr > 0.5) { wp.l = vec3(0.90, 0.72, 0.36); wp.m = vec3(0.82, 0.55, 0.26); wp.s = vec3(0.60, 0.34, 0.25); }
+            if (fr > 0.5) { wp.l = vec3(0.90, 0.72, 0.36); wp.m = vec3(0.82, 0.55, 0.26); wp.s = vec3(0.60, 0.34, 0.25); if (BLOCK) { wp.l = vec3(0.99, 0.78, 0.32); wp.m = vec3(0.94, 0.55, 0.16); wp.s = vec3(0.74, 0.32, 0.16); } }
             else { wp.l = vec3(0.66, 0.70, 0.42); wp.m = vec3(0.46, 0.58, 0.38); wp.s = vec3(0.25, 0.42, 0.36); }
         }
         if (kind > 0.5 && l.bark) { wp.l = vec3(0.94, 0.91, 0.82); wp.m = vec3(0.86, 0.83, 0.76); wp.s = KEY; }
@@ -1072,13 +1113,12 @@ fn fs_flora(i: Obj) -> PaintOut {
         // carved needle strokes hanging from the lower edge of each tier
         if (kind < 0.5 && !l.bark) {
             let s = abs(fract(x / 0.013 + 3.0 * (y - 0.5) * sign(x)) - 0.5);
-            c = mix(c, KEY, 0.8 * big * step(s, 0.20) * step(l.low, 0.34 + 0.25 * hash11(floor(x / 0.013) + seed * 31.0)));
+            c = mix(c, KEY, select(0.8, 0.5, BLOCK) * big * step(s, 0.20) * step(l.low, select(0.34, 0.12, BLOCK) + 0.25 * hash11(floor(x / 0.013) + seed * 31.0)));
         }
         c = mix(c, KEY, big * (1.0 - smoothstep(0.4 * px, 1.4 * px, l.edge)));
     } else {
-        // the ink climbs a tree from its foot
-        let d = bleed(foot) + 3.0 - i.uv.y * 0.45 + 1.6 * noise3(vec3(x * 14.0, y * 9.0, seed * 30.0));
-        let w = vec2(smoothstep(-0.5, 4.0, d), 0.0);
+        var w = vec2(smoothstep(-0.5, 4.0, climb), 0.0);
+        if (BLOCK) { w = vec2(0.0); }
         amt = w.x;
         c = ramp3(pal.s, pal.m, pal.l, l.k + 0.18 + 0.3 * (own - 0.5)) * tint;
         c = washed(c, vec3(x, y, seed) * 14.0 + foot, 0.03, w);

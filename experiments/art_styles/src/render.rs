@@ -9,12 +9,17 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-pub const STYLE_NAMES: [&str; 5] = ["Paper cutout", "Stained glass", "Woodblock", "Living ink", "Printed paper"];
+pub const STYLE_NAMES: [&str; 6] = ["Paper cutout", "Stained glass", "Woodblock", "Living ink", "Printed paper", "Ink woodblock"];
 
 /// Shader constants of a style. Printed paper is the paper cutout in the
-/// woodblock inks.
+/// woodblock inks; ink woodblock is the living ink filling with them.
 pub fn style_head(style: usize) -> String {
-    format!("const STYLE: u32 = {}u;\nconst PRINT: bool = {};\n", style % 4, style == 4)
+    let base = match style {
+        4 => 0,
+        5 => 3,
+        s => s,
+    };
+    format!("const STYLE: u32 = {base}u;\nconst PRINT: bool = {};\nconst BLOCK: bool = {};\n", style == 4, style == 5)
 }
 pub const QUALITY_NAMES: [&str; 3] = ["Low", "Medium", "High"];
 
@@ -292,6 +297,8 @@ pub struct Renderer {
     walked_view: wgpu::TextureView,
     walked_dirty: Option<[usize; 4]>,
     steps: Vec<(f32, Vec2)>,
+    /// how far the ink spreads around you (m)
+    pub ink_reach: f32,
     ui_pipe: wgpu::RenderPipeline,
     flora_buf: wgpu::Buffer,
     /// plants per 64 m bucket (copied from the world map)
@@ -692,6 +699,7 @@ impl Renderer {
             walked_view,
             walked_dirty: Some([0, 0, WALK_N, WALK_N]),
             steps: Vec::new(),
+            ink_reach: 24.0,
             ui_pipe,
             flora_buf,
             flora,
@@ -775,7 +783,7 @@ impl Renderer {
         self.steps.retain(|(t, _)| time - t < 14.0 && time >= *t);
         for k in 0..self.steps.len() {
             let (t0, c) = self.steps[k];
-            let r = 5.0 + 24.0 * (1.0 - (-(time - t0) / 3.5).exp());
+            let r = 5.0 + self.ink_reach * (1.0 - (-(time - t0) / 3.5).exp());
             let ci = (c + worldmap::EXT_HALF) / 2.0 - 0.5;
             let lo = |v: f32| ((v - (r + 64.0) / 2.0).floor().max(0.0) as usize).min(WALK_N);
             let hi = |v: f32| ((v + (r + 64.0) / 2.0).ceil().max(0.0) as usize).min(WALK_N);
@@ -888,6 +896,7 @@ impl Renderer {
         let (cols, rows) = Self::grid(settings, out_w, out_h);
         self.ensure_targets(device, cols, rows, (out_w, out_h));
         self.ensure_style(device, settings.style.min(STYLE_NAMES.len() - 1));
+        self.ink_reach = if settings.style == 5 { 46.0 } else { 24.0 };
         self.soak(time, cam.pos);
         if let Some([x0, y0, x1, y1]) = self.walked_dirty.take() {
             if x1 > x0 && y1 > y0 {

@@ -44,7 +44,7 @@ mod headless {
         }
         settings.motion = opt(args, "--motion").map(|v| v != "0").unwrap_or(true);
         if let Some(c) = opt(args, "--style") {
-            // 0 paper, 1 glass, 2 woodblock, 3 ink, 4 printed paper
+            // 0 paper, 1 glass, 2 woodblock, 3 ink, 4 printed paper, 5 ink woodblock
             settings.style = c.parse().unwrap();
         }
         settings.key_lines = opt(args, "--lines").map(|v| v != "0").unwrap_or(true);
@@ -168,6 +168,7 @@ mod headless {
                 // ink: arrive here on foot, from this many metres back (and
                 // stand a few seconds while the ink soaks in)
                 r.forget_walk();
+                r.ink_reach = if settings.style == 5 { 46.0 } else { 24.0 };
                 let m: f32 = m.parse().unwrap();
                 let (f, _, _) = game.cam.basis();
                 let d = Vec2::new(f.x, f.z).normalize();

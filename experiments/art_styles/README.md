@@ -18,7 +18,8 @@ along the edges of objects) -> UI.
   and climbs the trees.
 
 - **Printed paper**: the paper cutout in the woodblock inks, with carved needle
-  strokes and (`--lines 1`, the default) thin dark lines around things.
+  strokes and optional thin dark lines around things (`--lines 1`, or "Paper outlines" in
+  Settings; off by default).
 - **Ink woodblock**: the blank ink sketch, filling with bright woodblock colours
   that soak out about 50 m around your path; far mountains and the sky keep a tint.
 
@@ -32,4 +33,10 @@ For the ink, `--walked 45` arrives on foot from 45 m back, and
 
 ## Not verified here
 
-Speed, heat and feel on a phone. There is no Android build yet.
+Speed, heat and feel on a phone.
+
+## Android
+
+`.github/workflows/android-art-styles.yml` builds a separate app
+(`com.unwrittenpath.artstyles`) on pushes to `experiment/art-styles`. The walked
+map is kept in memory only: restarting the app gives a blank sketch again.

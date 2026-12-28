@@ -70,7 +70,7 @@ pub const ANIM_NAMES: [&str; 5] = ["Wind", "Sky", "Float", "Water", "Clouds"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { style: 0, trace_w: 850, key_lines: true, quality: 2, view: View::World, motion: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], grass: true, cloud_cover: 2, hide_hud: false }
+        Self { style: 5, trace_w: 850, key_lines: false, quality: 2, view: View::World, motion: true, overlay: false, show_fps: false, anim: [2, 2, 2, 2, 2], grass: true, cloud_cover: 2, hide_hud: false }
     }
 }
 

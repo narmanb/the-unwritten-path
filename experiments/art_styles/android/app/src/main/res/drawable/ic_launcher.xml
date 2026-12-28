@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple vector launcher icon: a sketched hill filling with colour, red sun. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F4EFE2" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#E8482C" android:pathData="M54,22L68,30L68,46L54,54L40,46L40,30z" />
+    <path android:fillColor="#4B9E55" android:strokeColor="#1A2642" android:strokeWidth="3" android:pathData="M-4,76Q54,38 112,76V112H-4z" />
+    <path android:fillColor="#F7D98C" android:pathData="M50,59h8L74,108H30z" />
+</vector>

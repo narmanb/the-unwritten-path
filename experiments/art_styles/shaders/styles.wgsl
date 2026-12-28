@@ -241,6 +241,10 @@ fn ink_wash(p: vec3<f32>) -> vec2<f32> {
     return wash_at(p);
 }
 
+// land you have not reached yet carries a faint tint that starts just past
+// where the colour around you ends, so no blank band is left between them
+fn far_tint(t: f32) -> f32 { return 0.44 * smoothstep(48.0, 170.0, t); }
+
 // woodblock colour soaking into the sketch: wet and thin at the front, with
 // a dark tide line, then full strength with a little pooling
 fn soak_in(sketch: vec3<f32>, print: vec3<f32>, p: vec3<f32>, t: f32) -> vec3<f32> {
@@ -248,8 +252,7 @@ fn soak_in(sketch: vec3<f32>, print: vec3<f32>, p: vec3<f32>, t: f32) -> vec3<f3
     // the colour is brushed on wet: it pools in places and thins to paper in others
     let thin = 0.13 + 0.17 * noise3(p * 0.16) + 0.10 * noise3(p * 0.55);
     let wet = mix(print * 0.96, SHEET, clamp(thin, 0.0, 0.42));
-    // far country is already faintly tinted, so the world never looks empty
-    let far = 0.42 * smoothstep(90.0, 420.0, t);
+    let far = far_tint(t);
     let c = mix(sketch, wet, max(w.x, far));
     return c * mix(vec3(1.0), vec3(0.62, 0.72, 0.84), w.y * 0.65);
 }
@@ -382,9 +385,10 @@ fn paint_water(p: vec3<f32>, rd: vec3<f32>, t: f32, foot: f32, st: u32) -> vec3<
     var r = reflect(rd, normalize(vec3(wob * 0.03, 1.0, 0.0)));
     r.y = abs(r.y);
     var mir = 0.0;
-    if (g.s.w > 0.5) {
+    let skim = 1.0 - smoothstep(0.07, 0.17, -rd.y);
+    if (g.s.w > 0.5 && skim > 0.0) {
         let rh = trace(p + vec3(0.0, 0.03, 0.0), r, i32(g.q.x) / 3, i32(g.q.x * 0.3), min(g.q.y, 1600.0));
-        mir = select(0.0, 1.0, rh.mat != MAT_SKY);
+        mir = select(0.0, skim, rh.mat != MAT_SKY);
     }
     let sz = 1.3;
     let room = 1.0 - smoothstep(0.12, 0.45, reach / sz);
@@ -1128,6 +1132,14 @@ fn fs_flora(i: Obj) -> PaintOut {
         if (kind > 0.5) { ink = smoothstep(0.62, 0.15, l.low + 0.45 * br) * 0.7; }
         if (l.bark) { ink = select(0.35 + 0.4 * br, 0.9, kind < 0.5); }
         c = mix(c, SUMI, clamp(ink, 0.0, 1.0) * mix(0.16, 0.74, amt) * mix(0.55, 1.0, big));
+        if (BLOCK) {
+            // far trees take the same faint tint as the hills they stand on
+            var tc = vec3(0.10, 0.40, 0.33);
+            if (kind > 0.5 && l.bark) { tc = vec3(0.90, 0.87, 0.80); }
+            else if (kind > 0.5 && fr > 0.5) { tc = vec3(0.94, 0.55, 0.16); }
+            else if (kind > 0.5) { tc = vec3(0.46, 0.62, 0.32); }
+            c = mix(c, tc * mix(0.8, 1.15, l.k), 1.25 * far_tint(i.info.z));
+        }
     }
     c = air(c, i.info.z, vec3(0.0));
     let id = 300.0 + floor(seed * 4000.0);

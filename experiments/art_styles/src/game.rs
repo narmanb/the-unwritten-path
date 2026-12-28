@@ -73,6 +73,7 @@ pub enum Action {
     CloseMenu,
     CycleAnim(usize),
     CycleCloudCover,
+    ToggleLines,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -261,6 +262,10 @@ impl Game {
             Action::CycleCloudCover => {
                 s.cloud_cover = (s.cloud_cover + 1) % CLOUD_NAMES.len();
                 format!("Clouds: {}", CLOUD_NAMES[s.cloud_cover])
+            }
+            Action::ToggleLines => {
+                s.key_lines = !s.key_lines;
+                format!("Paper outlines {}", on_off(s.key_lines))
             }
             Action::ToggleGrass => {
                 s.grass = !s.grass;
@@ -484,7 +489,9 @@ impl Game {
         if !hidden {
             self.add_button(&mut ui, [x0, y0, bw, bh], "Settings", Action::ToggleMenu, panel, text_c, scale);
             let label = format!("{}", STYLE_NAMES[self.settings.style]);
-            self.add_button(&mut ui, [x0 - pad - bw, y0, bw, bh], &label, Action::CycleChars, panel, text_c, scale);
+            // wide enough for the longest name at a readable size
+            let sw = bh * 4.4;
+            self.add_button(&mut ui, [x0 - pad - sw, y0, sw, bh], &label, Action::CycleChars, panel, text_c, scale);
 
             // animation strength buttons, stacked under Settings (hidden while the menu is open)
             if !self.menu_open {
@@ -541,6 +548,7 @@ impl Game {
             let rows: Vec<(String, Action)> = vec![
                 (format!("View: {}", self.settings.view.name()), Action::CycleView),
                 (format!("Style: {}", STYLE_NAMES[self.settings.style]), Action::CycleChars),
+                (format!("Paper outlines: {}", on_off(self.settings.key_lines)), Action::ToggleLines),
                 (format!("Motion: {}", on_off(self.settings.motion)), Action::ToggleMotion),
                 (format!("Grass: {}", on_off(self.settings.grass)), Action::ToggleGrass),
                 (format!("Cloud cover: {}", CLOUD_NAMES[self.settings.cloud_cover]), Action::CycleCloudCover),

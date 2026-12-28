@@ -19,7 +19,7 @@ pub fn run_desktop() {
 #[no_mangle]
 fn android_main(android_app: winit::platform::android::activity::AndroidApp) {
     use winit::platform::android::EventLoopBuilderExtAndroid;
-    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("AsciiWorld"));
+    android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("ArtStyles"));
     std::panic::set_hook(Box::new(|p| log::error!("panic: {p}")));
     let event_loop = winit::event_loop::EventLoop::builder().with_android_app(android_app).build().expect("event loop");
     let mut app = app::App::new();
